@@ -17,9 +17,23 @@ class SearchScoreBreakdown(BaseModel):
     matched_skills: list[str]
 
 
+VerticalType = Literal[
+    "user",
+    "post",
+    "job",
+    "company",
+    "group",
+    "course",
+    "product",
+    "school",
+    "event",
+    "service",
+]
+
+
 class SearchResultItem(BaseModel):
     doc_id: str
-    entity_type: Literal["user", "post", "job"]
+    entity_type: VerticalType
     title: str
     subtitle: str
     snippet: str
@@ -32,6 +46,8 @@ class SearchResponse(BaseModel):
     query: str
     mode: Literal["hybrid", "bm25", "vector"]
     rrf_k: int = 60
+    detected_intent: str = "all"
+    facet_counts: dict[str, int] = Field(default_factory=dict)
     total_results: int
     latency_ms: float
     results: list[SearchResultItem]
@@ -39,7 +55,7 @@ class SearchResponse(BaseModel):
 
 class SearchSuggestionItem(BaseModel):
     doc_id: str
-    entity_type: Literal["user", "job"]
+    entity_type: VerticalType
     title: str
     subtitle: str
     degree: str = ""

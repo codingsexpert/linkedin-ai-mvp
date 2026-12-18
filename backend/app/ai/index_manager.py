@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.ai.catalog import CATALOG_DOCUMENTS
 from app.ai.embeddings import EmbeddingProvider, get_embedder
 from app.ai.retrieval import (
     HybridRetriever,
@@ -99,6 +100,7 @@ class IndexManager:
             *(user_to_document(u) for u in users),
             *(post_to_document(p) for p in posts),
             *(job_to_document(j) for j in jobs),
+            *CATALOG_DOCUMENTS,
         ]
 
         existing_rows = list((await db.scalars(select(DocumentEmbedding))).all())

@@ -224,6 +224,18 @@ async def parse_resume(
     except json.JSONDecodeError:
         parsed = fallback_data
 
+    # Normalize live LLM experience_level labels to strict Pydantic Literal values
+    raw_level = str(parsed.get("experience_level", "")).lower()
+    if raw_level not in {"fresher", "mid", "senior"}:
+        if any(k in raw_level for k in ("entry", "student", "intern", "junior", "fresh")):
+            parsed["experience_level"] = "fresher"
+        elif any(k in raw_level for k in ("senior", "staff", "lead", "principal")):
+            parsed["experience_level"] = "senior"
+        elif "mid" in raw_level:
+            parsed["experience_level"] = "mid"
+        else:
+            parsed["experience_level"] = fallback_data["experience_level"]
+
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
     trace = await record_ai_trace(
         db,

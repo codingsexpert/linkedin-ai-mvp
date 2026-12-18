@@ -111,9 +111,21 @@ export interface SearchScoreBreakdown {
   matched_skills: string[];
 }
 
+export type VerticalEntityType =
+  | "user"
+  | "post"
+  | "job"
+  | "company"
+  | "group"
+  | "course"
+  | "product"
+  | "school"
+  | "event"
+  | "service";
+
 export interface SearchResultItem {
   doc_id: string;
-  entity_type: "user" | "post" | "job";
+  entity_type: VerticalEntityType;
   title: string;
   subtitle: string;
   snippet: string;
@@ -124,7 +136,7 @@ export interface SearchResultItem {
 
 export interface SearchSuggestionItem {
   doc_id: string;
-  entity_type: "user" | "job";
+  entity_type: VerticalEntityType;
   title: string;
   subtitle: string;
   degree: string;
@@ -143,6 +155,8 @@ export interface SearchResponse {
   query: string;
   mode: "hybrid" | "bm25" | "vector";
   rrf_k: number;
+  detected_intent?: string;
+  facet_counts?: Record<string, number>;
   total_results: number;
   latency_ms: number;
   results: SearchResultItem[];

@@ -71,11 +71,11 @@ def _compact(text: str, max_len: int = 220) -> str:
 
 
 def _assign_citations(scored_docs: list[ScoredDocument]) -> list[tuple[Citation, ScoredDocument]]:
-    counters: dict[str, int] = {"U": 0, "P": 0, "J": 0}
+    counters: dict[str, int] = {}
     pairs: list[tuple[Citation, ScoredDocument]] = []
     for item in scored_docs:
         prefix = item.document.citation_prefix
-        counters[prefix] += 1
+        counters[prefix] = counters.get(prefix, 0) + 1
         cid = f"{prefix}{counters[prefix]}"
         pairs.append(
             (
@@ -117,6 +117,7 @@ def _synthesize_network_demo(query: str, pairs: list[tuple[Citation, ScoredDocum
     users = [(c, s) for c, s in pairs if c.entity_type == "user"]
     posts = [(c, s) for c, s in pairs if c.entity_type == "post"]
     jobs = [(c, s) for c, s in pairs if c.entity_type == "job"]
+    others = [(c, s) for c, s in pairs if c.entity_type not in {"user", "post", "job"}]
 
     lines: list[str] = [f'Based on your LinkAI network for "{query}":']
     if users:
@@ -136,6 +137,13 @@ def _synthesize_network_demo(query: str, pairs: list[tuple[Citation, ScoredDocum
         lines.append("\n**Matching Opportunities:**")
         for cit, _ in jobs:
             lines.append(f"- **{cit.title}** ({cit.subtitle}) [{cit.citation_id}]")
+    if others:
+        lines.append("\n**Related Companies, Groups, Events & Resources:**")
+        for cit, _ in others:
+            lines.append(
+                f"- **{cit.title}** ({cit.entity_type.title()}) — "
+                f"{cit.subtitle} [{cit.citation_id}]"
+            )
     return "\n".join(lines)
 
 

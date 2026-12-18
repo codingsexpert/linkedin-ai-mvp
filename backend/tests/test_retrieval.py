@@ -47,7 +47,15 @@ async def test_hybrid_search_returns_explainable_scores(client: AsyncClient) -> 
     assert "scores" in top
     assert top["scores"]["rrf_score"] > 0
     assert top["scores"]["rerank_score"] > 0
-    assert top["doc_id"] in {"p_01", "u_priya", "u_aarav"}
+    assert top["doc_id"] in {
+        "p_01",
+        "u_priya",
+        "u_aarav",
+        "pr_evalkit",
+        "cr_rag_evals",
+        "co_neuralgrid",
+    }
+    assert any(r["doc_id"] == "p_01" for r in payload["results"])
 
 
 async def test_hybrid_search_handles_semantic_paraphrase_and_filters(client: AsyncClient) -> None:
@@ -119,3 +127,30 @@ async def test_search_suggest_prefix_and_degree_ranking(client: AsyncClient) -> 
     assert p_resp.json()["suggestions"][0]["degree"] == "1st"
     m_resp = await client.get("/api/search/suggest?q=meera&viewer_id=u_aarav")
     assert m_resp.json()["suggestions"][0]["degree"] == "2nd"
+
+
+async def test_vertical_search_intent_and_no_random_results(client: AsyncClient) -> None:
+    # Topic query returns multi-vertical facets across posts, companies, courses, etc.
+    ai_resp = await client.get("/api/search?q=artificial+intelligence&top_k=15")
+    assert ai_resp.status_code == 200
+    ai_data = ai_resp.json()
+    assert ai_data["total_results"] >= 5
+    facets = ai_data["facet_counts"]
+    assert "company" in facets and "course" in facets and "event" in facets
+
+    # Explicit vertical filter returns ONLY that vertical
+    school_resp = await client.get("/api/search?q=artificial+intelligence&entity_types=school")
+    assert school_resp.status_code == 200
+    schools = school_resp.json()["results"]
+    assert len(schools) >= 1
+    assert all(item["entity_type"] == "school" for item in schools)
+
+    # Intent detection
+    ev_resp = await client.get("/api/search?q=AI+meetup+Bengaluru")
+    assert ev_resp.json()["detected_intent"] == "event"
+
+    # Strict relevance gate: nonsense query returns ZERO random unrelated profiles
+    junk_resp = await client.get("/api/search?q=quantum+banana+underwater+volcano")
+    assert junk_resp.status_code == 200
+    assert junk_resp.json()["total_results"] == 0
+    assert junk_resp.json()["results"] == []

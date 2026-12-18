@@ -15,7 +15,18 @@ from sqlalchemy.orm import selectinload
 from app.ai.embeddings import EmbeddingProvider, get_embedder, tokenize
 from app.db.models import Job, Post, User
 
-EntityType = Literal["user", "post", "job"]
+EntityType = Literal[
+    "user",
+    "post",
+    "job",
+    "company",
+    "group",
+    "course",
+    "product",
+    "school",
+    "event",
+    "service",
+]
 RetrievalMode = Literal["hybrid", "bm25", "vector"]
 
 
@@ -45,7 +56,18 @@ class SearchDocument:
 
     @property
     def citation_prefix(self) -> str:
-        return {"user": "U", "post": "P", "job": "J"}[self.entity_type]
+        return {
+            "user": "U",
+            "post": "P",
+            "job": "J",
+            "company": "C",
+            "group": "G",
+            "course": "K",
+            "product": "R",
+            "school": "S",
+            "event": "E",
+            "service": "V",
+        }.get(self.entity_type, "P")
 
 
 @dataclass
@@ -356,7 +378,9 @@ def job_to_document(job: Job) -> SearchDocument:
 
 
 async def build_retriever_from_db(db: AsyncSession) -> HybridRetriever:
-    """Load all users, posts, and jobs from DB into a fresh ``HybridRetriever``."""
+    """Load all users, posts, jobs, and vertical catalog docs into a fresh ``HybridRetriever``."""
+    from app.ai.catalog import CATALOG_DOCUMENTS
+
     users = list((await db.scalars(select(User))).all())
     posts = list((await db.scalars(select(Post).options(selectinload(Post.author)))).all())
     jobs = list((await db.scalars(select(Job))).all())
@@ -365,5 +389,6 @@ async def build_retriever_from_db(db: AsyncSession) -> HybridRetriever:
         *(user_to_document(u) for u in users),
         *(post_to_document(p) for p in posts),
         *(job_to_document(j) for j in jobs),
+        *CATALOG_DOCUMENTS,
     ]
     return HybridRetriever(docs, embedder=get_embedder())

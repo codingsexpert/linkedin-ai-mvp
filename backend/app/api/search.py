@@ -2,11 +2,13 @@
 
 import time
 from collections import defaultdict
+from urllib.parse import quote_plus
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.catalog import CATALOG_DOCUMENTS
 from app.ai.index_manager import get_index_manager
 from app.ai.matching import JobMatchResult, compute_job_match
 from app.ai.retrieval import (
@@ -27,7 +29,39 @@ from app.schemas.retrieval import (
 
 router = APIRouter(tags=["search-and-matching"])
 
-_VALID_ENTITY_TYPES: set[str] = {"user", "post", "job"}
+_VALID_ENTITY_TYPES: set[str] = {
+    "user",
+    "post",
+    "job",
+    "company",
+    "group",
+    "course",
+    "product",
+    "school",
+    "event",
+    "service",
+}
+
+_INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("job", ("job", "jobs", "intern", "internship", "hiring", "role", "opening", "lpa", "salary")),
+    ("company", ("company", "companies", "startup", "firm", "organization")),
+    ("group", ("group", "groups", "community")),
+    ("course", ("course", "courses", "bootcamp", "tutorial", "curriculum")),
+    ("product", ("product", "products", "tool", "tools", "toolkit", "middleware")),
+    ("school", ("school", "schools", "college", "university", "nit", "iit", "iiit", "iisc")),
+    ("event", ("event", "events", "meetup", "hackathon", "webinar", "conference")),
+    ("service", ("service", "services", "consulting", "audit", "agency")),
+    ("post", ("post", "posts", "discussion", "article")),
+    ("user", ("people", "person", "recruiter", "engineer", "developer", "student", "mentor")),
+)
+
+
+def detect_search_intent(query: str) -> str:
+    tokens = set(query.lower().split())
+    for intent, keywords in _INTENT_KEYWORDS:
+        if any(kw in tokens for kw in keywords):
+            return intent
+    return "all"
 
 
 def _to_snippet(text: str, max_len: int = 220) -> str:
@@ -164,6 +198,34 @@ async def search_suggest(
                 )
             )
 
+    for doc in CATALOG_DOCUMENTS:
+        title_l = doc.title.lower()
+        sub_l = doc.subtitle.lower()
+        text_l = doc.text.lower()
+        skills_l = [s.lower() for s in doc.skills]
+        c_score = 0.0
+        if title_l.startswith(needle):
+            c_score = 72.0
+        elif needle in title_l:
+            c_score = 58.0
+        elif any(s.startswith(needle) for s in skills_l):
+            c_score = 46.0
+        elif needle in sub_l or needle in text_l:
+            c_score = 30.0
+        if c_score > 0.0:
+            scored.append(
+                SearchSuggestionItem(
+                    doc_id=doc.doc_id,
+                    entity_type=doc.entity_type,
+                    title=doc.title,
+                    subtitle=doc.subtitle,
+                    degree=doc.entity_type.title(),
+                    verified_builder=False,
+                    score=c_score,
+                    href=f"/search?q={quote_plus(doc.title)}&entity_types={doc.entity_type}",
+                )
+            )
+
     scored.sort(key=lambda item: (-item.score, item.title.lower()))
     elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
     return SearchSuggestResponse(query=q, latency_ms=elapsed_ms, suggestions=scored[:limit])
@@ -196,15 +258,32 @@ async def hybrid_search(
         parsed_types = raw_items  # type: ignore[assignment]
 
     start = time.perf_counter()
-    filters = SearchFilter(
-        entity_types=parsed_types,
+    index_manager = get_index_manager()
+    detected_intent = detect_search_intent(q)
+    base_filters = SearchFilter(
+        entity_types=None,
         location=location,
         experience_level=experience_level,
         is_remote=is_remote,
         min_trust_score=min_trust_score,
     )
-    index_manager = get_index_manager()
-    scored_docs = await index_manager.search_async(db, q, mode=mode, filters=filters, top_k=top_k)
+    all_candidates = await index_manager.search_async(
+        db, q, mode=mode, filters=base_filters, top_k=50
+    )
+    # Strict relevance gate: never return random unrelated docs when neither lexical nor dense match
+    relevant_all = [
+        item for item in all_candidates if item.bm25_score > 0.0 or item.vector_score >= 0.28
+    ]
+    facet_counts: dict[str, int] = {}
+    for item in relevant_all:
+        et = item.document.entity_type
+        facet_counts[et] = facet_counts.get(et, 0) + 1
+
+    if parsed_types:
+        scored_docs = [item for item in relevant_all if item.document.entity_type in parsed_types]
+    else:
+        scored_docs = relevant_all
+    scored_docs = scored_docs[:top_k]
     elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
 
     items = [
@@ -234,6 +313,8 @@ async def hybrid_search(
         query=q,
         mode=mode,
         rrf_k=60,
+        detected_intent=detected_intent,
+        facet_counts=facet_counts,
         total_results=len(items),
         latency_ms=elapsed_ms,
         results=items,

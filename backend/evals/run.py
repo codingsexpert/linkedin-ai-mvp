@@ -67,7 +67,8 @@ def evaluate_retrieval(
     mrrs: list[float] = []
     ndcgs: list[float] = []
     for case in RETRIEVAL_EVAL_SET:
-        filters = SearchFilter(entity_types=set(case.entity_types)) if case.entity_types else None
+        default_types = set(case.entity_types) if case.entity_types else {"user", "post", "job"}
+        filters = SearchFilter(entity_types=default_types)
         results = retriever.search(case.query, mode=mode, filters=filters, top_k=k)
         ranked_ids = [item.document.doc_id for item in results]
         recalls.append(recall_at_k(ranked_ids, case.relevant_ids, k))
