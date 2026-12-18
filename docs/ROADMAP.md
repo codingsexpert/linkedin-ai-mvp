@@ -27,15 +27,15 @@ We build **one small, verifiable phase at a time**, keeping every commit structu
 
 ---
 
-## Phase 2 — Hybrid Retrieval Engine & Job Matching ⏳
+## Phase 2 — Hybrid Retrieval Engine & Job Matching ✅
 **Goal:** Real sparse + dense retrieval with RRF fusion, reranking, and explainable scores.
-- BM25Okapi sparse index + normalized dense vector index (pluggable embedder)
-- Reciprocal Rank Fusion (`k=60`) + metadata filtering + reranker
-- Search endpoint returning score breakdown (`bm25`, `vector`, `rrf`, `rerank`)
-- Job ↔ Profile Match endpoint with % score, matched skills, missing skills, and explanation
-- Unit tests proving hybrid retrieval & filter behavior
+- [x] BM25Okapi sparse index + normalized dense vector index (deterministic BLAKE2b concept-expanded embedder behind `EmbeddingProvider` protocol)
+- [x] Reciprocal Rank Fusion (`k=60`) + metadata filtering + explainable reranker
+- [x] Search endpoint (`/api/search`) returning score breakdown (`bm25`, `vector`, `rrf`, `rerank`, ranks, matched terms/skills)
+- [x] Job ↔ Profile Match endpoints (`/api/jobs/{id}/match`, `/api/jobs/matches/for-user/{id}`) with % score, matched/missing skills, trust warning, and explanation
+- [x] Unit & integration tests proving hybrid retrieval, RRF math, filtering, and job matching
 
-**Exit Criteria:** `/api/search` and `/api/jobs/{id}/match` return ranked, explainable results.
+**Exit Criteria:** `/api/search` and `/api/jobs/{id}/match` return ranked, explainable results. ✅
 
 ---
 
