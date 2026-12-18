@@ -1,75 +1,240 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
+  ArrowRight,
+  Bell,
+  BellOff,
+  Briefcase,
+  Building2,
+  Check,
   CheckCircle2,
+  Copy,
   FileText,
-  MapPin,
+  Globe,
+  GraduationCap,
+  MessageSquare,
+  MoreHorizontal,
+  Pencil,
+  Route,
   Send,
   ShieldAlert,
   Sparkles,
+  ThumbsUp,
+  UserPlus,
+  X,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import type { RAGResponse, ResumeParseResponse, User } from "@/lib/types";
+import type {
+  Post,
+  RAGResponse,
+  ResumeParseResponse,
+  User,
+  WarmIntroPath,
+} from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
+import { usePersona } from "@/components/PersonaContext";
 
 const SAMPLE_RESUME = `Riya Sen
 3rd year B.Tech CS Student | riya.sen@example.com | +91 98765 43210
 - Built a hybrid RAG search service using Python, FastAPI, BM25, and Pydantic.
 - Added pytest unit tests and boosted Recall@5 by 18%.`;
 
+function formatAge(iso: string): string {
+  const diffHrs = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 3600000));
+  if (diffHrs < 1) return "Just now";
+  if (diffHrs < 24) return `${diffHrs}h`;
+  return `${Math.floor(diffHrs / 24)}d`;
+}
+
 export default function ProfilePage() {
   const params = useParams<{ id: string }>();
   const userId = params?.id || "u_aarav";
+  const { personaId } = usePersona();
+  const isSelf = personaId === userId;
 
   const [user, setUser] = useState<User | null>(null);
+  const [allUsers, setAllUsers] = useState<User[]>([]);
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [connectionsCount, setConnectionsCount] = useState(0);
+  const [mutuals, setMutuals] = useState<User[]>([]);
+  const [introPath, setIntroPath] = useState<WarmIntroPath | null>(null);
+  const [myConnectedIds, setMyConnectedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [toast, setToast] = useState("");
+
+  // Interactive UI states
+  const [notifyOn, setNotifyOn] = useState(false);
+  const [aboutExpanded, setAboutExpanded] = useState(false);
+  const [activityTab, setActivityTab] = useState<"posts" | "projects" | "skills">("posts");
+  const [contactOpen, setContactOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [connectingId, setConnectingId] = useState<string | null>(null);
+  const [likingIds, setLikingIds] = useState<Record<string, boolean>>({});
+  const [followedIds, setFollowedIds] = useState<Record<string, boolean>>({});
+
+  // Edit profile form
+  const [editHeadline, setEditHeadline] = useState("");
+  const [editBio, setEditBio] = useState("");
+  const [editLocation, setEditLocation] = useState("");
+  const [editCompany, setEditCompany] = useState("");
+  const [editSkills, setEditSkills] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // AI Career Twin chat
-  const [question, setQuestion] = useState(
-    "What projects has this engineer built with FastAPI and RAG?"
-  );
+  const [question, setQuestion] = useState("What projects has this engineer built?");
   const [twinRes, setTwinRes] = useState<RAGResponse | null>(null);
   const [asking, setAsking] = useState(false);
 
   // Resume parser
+  const [resumeOpen, setResumeOpen] = useState(false);
   const [resumeText, setResumeText] = useState(SAMPLE_RESUME);
   const [parsedResume, setParsedResume] = useState<ResumeParseResponse | null>(null);
   const [parsing, setParsing] = useState(false);
 
-  useEffect(() => {
-    let mounted = true;
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(""), 2800);
+  }, []);
+
+  const loadProfileData = useCallback(async () => {
     setLoading(true);
+    setError("");
     setTwinRes(null);
-    api
-      .getUser(userId)
-      .then((u) => {
-        if (mounted) setUser(u);
-      })
-      .catch((err: Error) => {
-        if (mounted) setError(err.message);
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
+    try {
+      const [u, usersList, userPosts, profileConns, myConns] = await Promise.all([
+        api.getUser(userId),
+        api.getUsers(),
+        api.getPosts(undefined, personaId, userId),
+        api.getConnections(userId),
+        api.getConnections(personaId),
+      ]);
+      setUser(u);
+      setAllUsers(usersList);
+      setPosts(userPosts);
+      setConnectionsCount(profileConns.length);
+      setEditHeadline(u.headline);
+      setEditBio(u.bio);
+      setEditLocation(u.location);
+      setEditCompany(u.company);
+      setEditSkills(u.skills.join(", "));
+
+      const connected = new Set<string>();
+      for (const edge of myConns) {
+        if (edge.user_a_id === personaId) connected.add(edge.user_b_id);
+        if (edge.user_b_id === personaId) connected.add(edge.user_a_id);
+      }
+      setMyConnectedIds(connected);
+
+      if (personaId !== userId) {
+        const [mList, path] = await Promise.all([
+          api.getMutuals(personaId, userId).catch(() => []),
+          api.getWarmIntroPath(personaId, userId).catch(() => null),
+        ]);
+        setMutuals(mList);
+        setIntroPath(path);
+      } else {
+        setMutuals([]);
+        setIntroPath(null);
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [userId, personaId]);
+
+  useEffect(() => {
+    void loadProfileData();
+  }, [loadProfileData]);
+
+  async function handleConnect(targetUserId: string) {
+    if (connectingId || targetUserId === personaId || myConnectedIds.has(targetUserId)) return;
+    setConnectingId(targetUserId);
+    try {
+      await api.createConnection(personaId, targetUserId, "Connected from profile page");
+      setMyConnectedIds((prev) => new Set(prev).add(targetUserId));
+      if (targetUserId === userId) {
+        setConnectionsCount((c) => c + 1);
+        setIntroPath({
+          source_id: personaId,
+          target_id: targetUserId,
+          connected: true,
+          hops: 1,
+          path: [],
+        });
+      }
+      showToast("Connection added!");
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setConnectingId(null);
+    }
+  }
+
+  async function handleToggleOpenToWork() {
+    if (!user || !isSelf) return;
+    try {
+      const updated = await api.updateUser(user.id, { open_to_work: !user.open_to_work });
+      setUser(updated);
+      showToast(updated.open_to_work ? "Marked Open to Work" : "Removed Open to Work");
+    } catch (err) {
+      showToast((err as Error).message);
+    }
+  }
+
+  async function handleSaveEdit() {
+    if (!user) return;
+    setSavingEdit(true);
+    try {
+      const skills = editSkills
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const updated = await api.updateUser(user.id, {
+        headline: editHeadline.trim(),
+        bio: editBio.trim(),
+        location: editLocation.trim(),
+        company: editCompany.trim(),
+        skills,
       });
-    return () => {
-      mounted = false;
-    };
-  }, [userId]);
+      setUser(updated);
+      setEditOpen(false);
+      showToast("Profile updated!");
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function handleLikePost(postId: string) {
+    if (likingIds[postId]) return;
+    setLikingIds((prev) => ({ ...prev, [postId]: true }));
+    try {
+      const updated = await api.likePost(postId, personaId);
+      setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)));
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setLikingIds((prev) => ({ ...prev, [postId]: false }));
+    }
+  }
 
   async function askTwin(override?: string) {
     const q = (override ?? question).trim();
     if (!q) return;
     if (override) setQuestion(override);
     setAsking(true);
-    setError("");
     try {
       const res = await api.askTwin(userId, q);
       setTwinRes(res);
     } catch (err) {
-      setError((err as Error).message);
+      showToast((err as Error).message);
     } finally {
       setAsking(false);
     }
@@ -78,232 +243,908 @@ export default function ProfilePage() {
   async function handleParseResume() {
     if (resumeText.trim().length < 20) return;
     setParsing(true);
-    setError("");
     try {
       const res = await api.parseResume(resumeText);
       setParsedResume(res);
     } catch (err) {
-      setError((err as Error).message);
+      showToast((err as Error).message);
     } finally {
       setParsing(false);
     }
   }
 
-  if (loading) {
-    return <div className="card p-6 text-sm text-[#5f6368]">Loading profile...</div>;
+  async function applyParsedToProfile() {
+    if (!user || !parsedResume || !isSelf) return;
+    try {
+      const mergedSkills = Array.from(new Set([...user.skills, ...parsedResume.skills]));
+      const updated = await api.updateUser(user.id, {
+        headline: parsedResume.suggested_headline,
+        bio: parsedResume.summary,
+        skills: mergedSkills,
+      });
+      setUser(updated);
+      showToast("Profile auto-filled from parsed resume!");
+    } catch (err) {
+      showToast((err as Error).message);
+    }
   }
 
-  if (!user) {
+  function handleCopyLink() {
+    if (typeof window !== "undefined") {
+      void navigator.clipboard?.writeText(window.location.href);
+      showToast("Profile link copied!");
+      setMoreOpen(false);
+    }
+  }
+
+  if (loading) {
     return (
-      <div className="card p-6 text-sm text-[#be123c]">
-        {error || "Profile not found."}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-6 animate-pulse">
+        <div className="space-y-3">
+          <div className="card h-[380px] bg-[#eae8e3]" />
+          <div className="card h-[160px] bg-[#eae8e3]" />
+        </div>
+        <div className="card h-[420px] bg-[#eae8e3]" />
       </div>
     );
   }
 
+  if (!user) {
+    return (
+      <div className="card p-6 text-sm text-[#be123c]">{error || "Profile not found."}</div>
+    );
+  }
+
+  const firstName = user.name.split(" ")[0];
+  const isConnected = myConnectedIds.has(user.id);
+  const degreeLabel = isSelf
+    ? "You"
+    : isConnected
+      ? "1st"
+      : introPath && introPath.connected && introPath.hops === 2
+        ? "2nd"
+        : introPath && introPath.connected && introPath.hops > 2
+          ? "3rd"
+          : "3rd+";
+
+  const sidebarOthers = allUsers.filter((u) => u.id !== user.id && u.id !== personaId);
+  const moreProfiles = sidebarOthers.slice(0, 5);
+  const peopleYouMayKnow = sidebarOthers.slice(5);
+  const primaryInstitution =
+    user.education[0]?.institution || user.company || "Independent Builder";
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* Left 7 cols: Profile details */}
-      <section className="lg:col-span-7 space-y-4">
-        <div className="card overflow-hidden">
-          <div className="h-24 bg-[#0a66c2]" />
-          <div className="px-5 pb-5 -mt-10 space-y-3">
-            <div className="ring-4 ring-white rounded-full inline-block">
-              <Avatar name={user.name} size="lg" />
-            </div>
-            <div>
-              <h1 className="text-xl font-semibold flex items-center gap-1.5">
-                {user.name}
-                {user.verified_builder && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#dcfce7] text-[#057642]">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Verified Builder
-                  </span>
-                )}
-              </h1>
-              <p className="text-sm text-[#191919] mt-0.5">{user.headline}</p>
-              <p className="text-xs text-[#5f6368] mt-1 flex items-center gap-1">
-                <MapPin className="h-3.5 w-3.5" /> {user.location} · {user.company} ·{" "}
-                <span className="capitalize">{user.experience_level}</span>
-                {user.open_to_work && (
-                  <span className="ml-2 px-2 py-0.5 rounded-full bg-[#eef5fc] text-[#0a66c2] font-medium text-[10px]">
-                    Open to Work
-                  </span>
-                )}
-              </p>
-            </div>
-            {user.bio && <p className="text-xs leading-relaxed text-[#191919]">{user.bio}</p>}
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {user.skills.map((skill) => (
-                <span
-                  key={skill}
-                  className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-[#f4f2ee] text-[#191919]"
-                >
-                  {skill}
-                </span>
-              ))}
-            </div>
-          </div>
+    <div className="relative">
+      {toast && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-full bg-[#191919] text-white text-xs font-medium px-4 py-2 shadow-lg">
+          {toast}
         </div>
+      )}
 
-        {user.experience.length > 0 && (
-          <div className="card p-5 space-y-3">
-            <h2 className="font-semibold text-sm">Experience</h2>
-            {user.experience.map((exp, idx) => (
-              <div key={idx} className="text-xs space-y-1">
-                <p className="font-semibold text-[#191919]">
-                  {exp.title} · {exp.company}
-                </p>
-                <p className="text-[#5f6368]">{exp.duration}</p>
-                <ul className="list-disc pl-4 space-y-0.5 text-[#191919]">
-                  {exp.highlights.map((h, i) => (
-                    <li key={i}>{h}</li>
-                  ))}
-                </ul>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-6 items-start">
+        {/* ── Left Main Profile Column ─────────────────────────────────────── */}
+        <div className="space-y-2.5 min-w-0">
+          {/* 1. Hero Profile Card (Exact LinkedIn Screenshot Silhouette) */}
+          <section className="card overflow-hidden">
+            {/* Cover Banner */}
+            <div className="h-[196px] bg-gradient-to-br from-[#a9c2c9] via-[#bfd2d9] to-[#d9e5e8] relative">
+              {isSelf && (
+                <button
+                  type="button"
+                  onClick={() => setEditOpen(true)}
+                  aria-label="Edit profile"
+                  className="absolute top-4 right-4 h-9 w-9 rounded-full bg-white text-[#0a66c2] shadow flex items-center justify-center hover:bg-[#edf3f8]"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="px-6 pb-6">
+              {/* Avatar + right bell toggle */}
+              <div className="flex items-end justify-between -mt-[86px] mb-3 relative z-10">
+                <div className="rounded-full ring-4 ring-white overflow-hidden bg-white shadow-sm">
+                  <div className="h-[144px] w-[144px] flex items-center justify-center rounded-full bg-[#0a66c2] text-white text-[44px] font-bold select-none">
+                    {user.name
+                      .split(/\s+/)
+                      .map((p) => p[0])
+                      .slice(0, 2)
+                      .join("")
+                      .toUpperCase()}
+                  </div>
+                </div>
+                {!isSelf && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotifyOn((v) => !v);
+                      showToast(
+                        notifyOn
+                          ? `Notifications turned off for ${firstName}`
+                          : `You'll be notified when ${firstName} posts`
+                      );
+                    }}
+                    aria-label="Toggle post notifications"
+                    className={`mb-2 p-2 rounded-full hover:bg-[#f4f2ee] ${
+                      notifyOn ? "text-[#0a66c2]" : "text-black/65"
+                    }`}
+                  >
+                    {notifyOn ? (
+                      <Bell className="h-5 w-5 fill-current" />
+                    ) : (
+                      <BellOff className="h-5 w-5" />
+                    )}
+                  </button>
+                )}
               </div>
-            ))}
-          </div>
-        )}
 
-        {user.projects.length > 0 && (
-          <div className="card p-5 space-y-3">
-            <h2 className="font-semibold text-sm">Projects</h2>
-            {user.projects.map((proj, idx) => (
-              <div key={idx} className="border-t first:border-t-0 border-[#e2e0da] pt-3 first:pt-0 text-xs space-y-1">
-                <p className="font-semibold text-[#191919]">{proj.name}</p>
-                <p className="text-[#5f6368]">{proj.summary}</p>
-                <div className="flex flex-wrap gap-1 pt-0.5">
-                  {proj.tech.map((t) => (
-                    <span
-                      key={t}
-                      className="text-[10px] px-2 py-0.5 rounded bg-[#eef5fc] text-[#0a66c2] font-medium"
+              {/* Name / Headline / Institution right column */}
+              <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_220px] gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h1 className="text-[24px] font-semibold text-black/90 leading-tight">
+                      {user.name}
+                    </h1>
+                    {user.verified_builder && (
+                      <CheckCircle2
+                        className="h-5 w-5 text-black/70 shrink-0"
+                        aria-label="Verified builder"
+                      />
+                    )}
+                    <span className="text-[14px] text-black/55">· {degreeLabel}</span>
+                  </div>
+
+                  <p className="text-[15px] text-black/90 leading-snug">{user.headline}</p>
+
+                  <p className="text-[13px] text-black/60 flex flex-wrap items-center gap-x-1.5">
+                    <span>{user.location}</span>
+                    <span>·</span>
+                    <button
+                      type="button"
+                      onClick={() => setContactOpen(true)}
+                      className="text-[#0a66c2] font-semibold hover:underline"
                     >
-                      {t}
-                    </span>
-                  ))}
+                      Contact info
+                    </button>
+                  </p>
+
+                  <p className="text-[13px] pt-0.5">
+                    <Link href="/network" className="text-[#0a66c2] font-semibold hover:underline">
+                      {connectionsCount > 0 ? `${connectionsCount} connections` : "New to LinkAI"}
+                    </Link>
+                    {user.open_to_work && (
+                      <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full bg-[#dcfce7] text-[#057642] text-[11px] font-semibold">
+                        #OpenToWork
+                      </span>
+                    )}
+                  </p>
+
+                  {/* Real mutual connections row */}
+                  {!isSelf && mutuals.length > 0 && (
+                    <div className="flex items-center gap-2 pt-1 text-[12px] text-black/60">
+                      <div className="flex -space-x-2">
+                        {mutuals.slice(0, 3).map((m) => (
+                          <div key={m.id} className="ring-2 ring-white rounded-full">
+                            <Avatar name={m.name} size="sm" />
+                          </div>
+                        ))}
+                      </div>
+                      <span>
+                        <strong className="text-black/85">
+                          {mutuals
+                            .slice(0, 2)
+                            .map((m) => m.name.split(" ")[0])
+                            .join(", ")}
+                        </strong>
+                        {mutuals.length > 2
+                          ? ` and ${mutuals.length - 2} other mutual connection${mutuals.length - 2 > 1 ? "s" : ""}`
+                          : ` ${mutuals.length === 1 ? "is a" : "are"} mutual connection${mutuals.length > 1 ? "s" : ""}`}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Right institution badge */}
+                <div className="hidden md:flex items-start gap-2.5 pt-1 text-[13px] font-semibold text-black/85">
+                  <span className="h-8 w-8 rounded-[4px] bg-[#edf3f8] text-[#0a66c2] flex items-center justify-center shrink-0">
+                    {user.education.length > 0 ? (
+                      <GraduationCap className="h-4 w-4" />
+                    ) : (
+                      <Building2 className="h-4 w-4" />
+                    )}
+                  </span>
+                  <span className="leading-snug">{primaryInstitution}</span>
                 </div>
               </div>
-            ))}
-          </div>
-        )}
-      </section>
 
-      {/* Right 5 cols: AI Career Twin + Resume Parser */}
-      <aside className="lg:col-span-5 space-y-4">
-        <div className="card p-5 space-y-3 border-t-4 border-t-[#0a66c2]">
-          <div className="flex items-center gap-2 font-semibold text-sm">
-            <Sparkles className="h-4 w-4 text-[#0a66c2]" />
-            <span>Ask {user.name.split(" ")[0]}&apos;s AI Career Twin</span>
-          </div>
-          <p className="text-xs text-[#5f6368]">
-            Strictly grounded in this profile & authored posts. Refuses unverified skill claims.
-          </p>
-
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              onClick={() => askTwin(`What projects has ${user.name.split(" ")[0]} built?`)}
-              className="text-[11px] bg-[#f4f2ee] hover:bg-[#e7e5e0] rounded-full px-2.5 py-1"
-            >
-              Verified projects
-            </button>
-            <button
-              onClick={() =>
-                askTwin(
-                  `Does ${user.name.split(" ")[0]} have production experience with Kubernetes and Terraform?`
-                )
-              }
-              className="text-[11px] bg-[#fffbeb] border border-[#fde68a] text-[#b45309] rounded-full px-2.5 py-1"
-            >
-              Test refusal (Kubernetes?)
-            </button>
-          </div>
-
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") askTwin();
-              }}
-              className="flex-1 rounded-full border border-[#d6d3cd] px-3 py-1.5 text-xs focus:outline-none focus:border-[#0a66c2]"
-            />
-            <button
-              onClick={() => askTwin()}
-              disabled={asking}
-              className="btn-primary px-3.5 py-1.5 text-xs inline-flex items-center gap-1"
-            >
-              <Send className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          {twinRes && (
-            <div className="rounded-lg bg-[#f8fafc] border border-[#e2e0da] p-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between text-[11px]">
-                {twinRes.refused ? (
-                  <span className="inline-flex items-center gap-1 font-medium text-[#b45309]">
-                    <ShieldAlert className="h-3.5 w-3.5" /> Honest Refusal (Unverified Skill)
-                  </span>
+              {/* Action Buttons Row */}
+              <div className="flex flex-wrap items-center gap-2 mt-4 relative">
+                {isSelf ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleOpenToWork()}
+                      className="btn-primary px-4 py-1.5 text-[14px]"
+                    >
+                      {user.open_to_work ? "Open to work ✓" : "Open to"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditOpen(true)}
+                      className="btn-secondary px-4 py-1.5 text-[14px]"
+                    >
+                      Edit profile
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setResumeOpen((v) => !v)}
+                      className="px-4 py-1.5 rounded-full border border-black/45 text-[14px] font-semibold text-black/75 hover:bg-[#f4f2ee]"
+                    >
+                      {resumeOpen ? "Hide Resume Parser" : "Parse Resume"}
+                    </button>
+                  </>
                 ) : (
-                  <span className="inline-flex items-center gap-1 font-medium text-[#057642]">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Grounded & Verified
-                  </span>
+                  <>
+                    <Link
+                      href={`/messaging?userId=${user.id}`}
+                      className="btn-primary px-4 py-1.5 text-[14px] inline-flex items-center gap-1.5"
+                    >
+                      <Send className="h-3.5 w-3.5" /> Message
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => void handleConnect(user.id)}
+                      disabled={isConnected || connectingId === user.id}
+                      className={`px-4 py-1.5 rounded-full text-[14px] font-semibold inline-flex items-center gap-1.5 border ${
+                        isConnected
+                          ? "border-black/25 bg-[#f4f2ee] text-black/65"
+                          : "border-[#0a66c2] text-[#0a66c2] hover:bg-[#edf3f8]"
+                      }`}
+                    >
+                      {isConnected ? (
+                        <>
+                          <Check className="h-4 w-4" /> Connected
+                        </>
+                      ) : (
+                        <>
+                          <UserPlus className="h-4 w-4" />
+                          {connectingId === user.id ? "Connecting..." : "Connect"}
+                        </>
+                      )}
+                    </button>
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setMoreOpen((v) => !v)}
+                        aria-label="More actions"
+                        className="h-9 w-9 rounded-full border border-black/45 flex items-center justify-center text-black/75 hover:bg-[#f4f2ee]"
+                      >
+                        <MoreHorizontal className="h-4 w-4" />
+                      </button>
+                      {moreOpen && (
+                        <div className="absolute left-0 top-11 w-[210px] card shadow-lg py-1.5 text-[13px] z-30">
+                          <button
+                            type="button"
+                            onClick={handleCopyLink}
+                            className="w-full text-left px-3.5 py-2 hover:bg-[#f4f2ee] flex items-center gap-2"
+                          >
+                            <Copy className="h-4 w-4 text-black/60" /> Copy profile link
+                          </button>
+                          <Link
+                            href="/copilot"
+                            onClick={() => setMoreOpen(false)}
+                            className="block px-3.5 py-2 hover:bg-[#f4f2ee]"
+                          >
+                            Open Career Copilot
+                          </Link>
+                        </div>
+                      )}
+                    </div>
+                  </>
                 )}
-                <span className="text-[#5f6368]">{twinRes.total_latency_ms} ms</span>
               </div>
-              <p className="whitespace-pre-wrap leading-relaxed text-[#191919]">
-                {twinRes.answer}
-              </p>
             </div>
-          )}
-        </div>
+          </section>
 
-        {/* Resume Parser */}
-        <div className="card p-5 space-y-3">
-          <div className="flex items-center gap-2 font-semibold text-sm">
-            <FileText className="h-4 w-4 text-[#0a66c2]" />
-            <span>Resume → Structured Profile JSON</span>
-          </div>
-          <p className="text-xs text-[#5f6368]">
-            Scrubs PII (email/phone/API keys) before extracting validated JSON + resume feedback.
-          </p>
-          <textarea
-            value={resumeText}
-            onChange={(e) => setResumeText(e.target.value)}
-            rows={4}
-            className="w-full rounded-lg border border-[#d6d3cd] px-3 py-2 text-xs font-mono focus:outline-none focus:border-[#0a66c2]"
-          />
-          <button
-            onClick={handleParseResume}
-            disabled={parsing}
-            className="btn-secondary px-4 py-1.5 text-xs"
-          >
-            {parsing ? "Parsing..." : "Parse & Scrub PII"}
-          </button>
-
-          {parsedResume && (
-            <div className="space-y-2 pt-2 border-t border-[#e2e0da] text-xs">
-              {parsedResume.pii_redacted.length > 0 && (
-                <p className="text-[11px] text-[#057642] bg-[#dcfce7] rounded px-2.5 py-1">
-                  PII scrubbed before processing: {parsedResume.pii_redacted.join(", ")}
-                </p>
-              )}
-              <pre className="text-[11px] bg-[#f4f2ee] rounded-md p-2.5 overflow-x-auto max-h-60">
-                {JSON.stringify(
-                  {
-                    detected_name: parsedResume.detected_name,
-                    suggested_headline: parsedResume.suggested_headline,
-                    experience_level: parsedResume.experience_level,
-                    skills: parsedResume.skills,
-                    improvement_suggestions: parsedResume.improvement_suggestions,
-                  },
-                  null,
-                  2
+          {/* Optional Resume → Structured Profile Auto-Fill */}
+          {resumeOpen && (
+            <section className="card p-5 space-y-3 border-l-4 border-l-[#0a66c2]">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[16px] font-semibold flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-[#0a66c2]" /> Resume → Structured Profile JSON
+                </h2>
+                <button type="button" onClick={() => setResumeOpen(false)}>
+                  <X className="h-4 w-4 text-black/55" />
+                </button>
+              </div>
+              <textarea
+                value={resumeText}
+                onChange={(e) => setResumeText(e.target.value)}
+                rows={4}
+                className="w-full rounded-lg border border-black/20 px-3 py-2 text-xs font-mono focus:outline-none focus:border-[#0a66c2]"
+              />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleParseResume()}
+                  disabled={parsing}
+                  className="btn-secondary px-4 py-1.5 text-xs"
+                >
+                  {parsing ? "Parsing..." : "Parse & Scrub PII"}
+                </button>
+                {parsedResume && isSelf && (
+                  <button
+                    type="button"
+                    onClick={() => void applyParsedToProfile()}
+                    className="btn-primary px-4 py-1.5 text-xs"
+                  >
+                    Auto-Fill My Profile
+                  </button>
                 )}
-              </pre>
+              </div>
+              {parsedResume && (
+                <pre className="text-[11px] bg-[#f4f2ee] rounded-md p-3 overflow-x-auto max-h-56">
+                  {JSON.stringify(
+                    {
+                      detected_name: parsedResume.detected_name,
+                      suggested_headline: parsedResume.suggested_headline,
+                      skills: parsedResume.skills,
+                      pii_redacted: parsedResume.pii_redacted,
+                      improvement_suggestions: parsedResume.improvement_suggestions,
+                    },
+                    null,
+                    2
+                  )}
+                </pre>
+              )}
+            </section>
+          )}
+
+          {/* 2. About Card */}
+          <section className="card p-5 space-y-2">
+            <h2 className="text-[20px] font-semibold text-black/90">About</h2>
+            <p className="text-[14px] leading-relaxed text-black/85 whitespace-pre-wrap">
+              {user.bio
+                ? aboutExpanded || user.bio.length <= 240
+                  ? user.bio
+                  : `${user.bio.slice(0, 240).trim()}…`
+                : `${user.name} hasn't added a bio yet.`}
+              {user.bio && user.bio.length > 240 && (
+                <button
+                  type="button"
+                  onClick={() => setAboutExpanded((v) => !v)}
+                  className="ml-1 text-black/60 font-semibold hover:text-[#0a66c2] hover:underline"
+                >
+                  {aboutExpanded ? "show less" : "more"}
+                </button>
+              )}
+            </p>
+          </section>
+
+          {/* 3. Activity Card (Exact Screenshot Tabs + 2-column post cards!) */}
+          <section className="card p-5 space-y-3.5">
+            <div className="flex items-start justify-between">
+              <div>
+                <h2 className="text-[20px] font-semibold text-black/90">Activity</h2>
+                <p className="text-[13px] text-black/60">
+                  {connectionsCount * 134} followers · {posts.length}{" "}
+                  {posts.length === 1 ? "post" : "posts"}
+                </p>
+              </div>
+              {isSelf && (
+                <Link href="/" className="btn-secondary px-4 py-1 text-[13px]">
+                  Create a post
+                </Link>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {[
+                { key: "posts" as const, label: "Posts" },
+                { key: "projects" as const, label: "Projects" },
+                { key: "skills" as const, label: "Skills" },
+              ].map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setActivityTab(t.key)}
+                  className={`px-3.5 py-1 rounded-full text-[13px] font-semibold border transition-colors ${
+                    activityTab === t.key
+                      ? "bg-[#01754f] text-white border-[#01754f]"
+                      : "bg-white text-black/70 border-black/25 hover:bg-[#f4f2ee]"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {activityTab === "posts" && (
+              <>
+                {posts.length === 0 ? (
+                  <p className="text-[13px] text-black/55 py-2">
+                    No posts published by {firstName} yet.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {posts.slice(0, 4).map((post) => (
+                      <article
+                        key={post.id}
+                        className="rounded-lg border border-[#dfdedb] p-3.5 flex flex-col justify-between gap-2.5 bg-white"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-start gap-2">
+                            <Avatar name={user.name} size="sm" />
+                            <div className="min-w-0">
+                              <p className="text-[13px] font-semibold text-black/90 truncate">
+                                {user.name}{" "}
+                                <span className="font-normal text-black/50">· {degreeLabel}</span>
+                              </p>
+                              <p className="text-[11px] text-black/55 truncate">{user.headline}</p>
+                              <p className="text-[11px] text-black/45 flex items-center gap-1">
+                                {formatAge(post.created_at)} · <Globe className="h-3 w-3" />
+                              </p>
+                            </div>
+                          </div>
+                          <p className="text-[13px] text-black/85 leading-snug line-clamp-4">
+                            {post.content}
+                          </p>
+                          <div className="flex flex-wrap gap-1">
+                            {post.tags.slice(0, 3).map((tag) => (
+                              <span key={tag} className="text-[11px] font-medium text-[#0a66c2]">
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-[#dfdedb] flex items-center justify-between text-[12px] text-black/60">
+                          <button
+                            type="button"
+                            onClick={() => void handleLikePost(post.id)}
+                            disabled={!!likingIds[post.id]}
+                            className={`inline-flex items-center gap-1 font-semibold hover:text-[#0a66c2] ${
+                              post.liked_by_me ? "text-[#0a66c2]" : ""
+                            }`}
+                          >
+                            <ThumbsUp
+                              className="h-3.5 w-3.5"
+                              fill={post.liked_by_me ? "currentColor" : "none"}
+                            />
+                            {post.likes_count}
+                          </button>
+                          <span className="inline-flex items-center gap-1">
+                            <MessageSquare className="h-3.5 w-3.5" />
+                            {post.comments_count}
+                          </span>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+                <div className="border-t border-[#dfdedb] pt-2.5 text-center">
+                  <Link
+                    href="/"
+                    className="inline-flex items-center gap-1 text-[14px] font-semibold text-black/75 hover:text-black"
+                  >
+                    Show all posts <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </div>
+              </>
+            )}
+
+            {activityTab === "projects" && (
+              <div className="space-y-3">
+                {user.projects.length === 0 ? (
+                  <p className="text-[13px] text-black/55">No projects listed yet.</p>
+                ) : (
+                  user.projects.map((p, i) => (
+                    <div key={i} className="rounded-lg border border-[#dfdedb] p-3.5 space-y-1.5">
+                      <p className="text-[14px] font-semibold text-black/90">{p.name}</p>
+                      <p className="text-[13px] text-black/70">{p.summary}</p>
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {p.tech.map((t) => (
+                          <span
+                            key={t}
+                            className="text-[11px] px-2 py-0.5 rounded bg-[#edf3f8] text-[#0a66c2] font-medium"
+                          >
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {activityTab === "skills" && (
+              <div className="flex flex-wrap gap-2">
+                {user.skills.map((skill) => (
+                  <Link
+                    key={skill}
+                    href={`/search?q=${encodeURIComponent(skill)}`}
+                    className="text-[13px] font-medium px-3 py-1 rounded-full border border-[#dfdedb] bg-[#f8f7f4] hover:border-[#0a66c2] hover:text-[#0a66c2]"
+                  >
+                    {skill}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* 4. Experience Card */}
+          {user.experience.length > 0 && (
+            <section className="card p-5 space-y-4">
+              <h2 className="text-[20px] font-semibold text-black/90">Experience</h2>
+              <div className="divide-y divide-[#dfdedb]">
+                {user.experience.map((exp, idx) => (
+                  <div key={idx} className="flex gap-3 pt-3 first:pt-0">
+                    <span className="h-12 w-12 rounded-[4px] bg-[#edf3f8] text-[#0a66c2] flex items-center justify-center shrink-0">
+                      <Briefcase className="h-5 w-5" />
+                    </span>
+                    <div className="space-y-1 text-[13px]">
+                      <p className="text-[15px] font-semibold text-black/90">{exp.title}</p>
+                      <p className="text-black/80">{exp.company}</p>
+                      <p className="text-black/55 text-[12px]">{exp.duration}</p>
+                      <ul className="list-disc pl-4 space-y-0.5 text-black/80 pt-1">
+                        {exp.highlights.map((h, i) => (
+                          <li key={i}>{h}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* 5. Education Card */}
+          {user.education.length > 0 && (
+            <section className="card p-5 space-y-4">
+              <h2 className="text-[20px] font-semibold text-black/90">Education</h2>
+              <div className="divide-y divide-[#dfdedb]">
+                {user.education.map((edu, idx) => (
+                  <div key={idx} className="flex gap-3 pt-3 first:pt-0">
+                    <span className="h-12 w-12 rounded-[4px] bg-[#f4f2ee] text-[#0a66c2] flex items-center justify-center shrink-0">
+                      <GraduationCap className="h-5 w-5" />
+                    </span>
+                    <div className="text-[13px]">
+                      <p className="text-[15px] font-semibold text-black/90">{edu.institution}</p>
+                      <p className="text-black/80">{edu.degree}</p>
+                      <p className="text-black/55 text-[12px]">{edu.year}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* 6. Ask AI Career Twin (Grounded Single-Profile RAG) */}
+          <section className="card p-5 space-y-3 border-l-4 border-l-[#0a66c2]">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[17px] font-semibold text-black/90 flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-[#0a66c2]" />
+                Ask {firstName}&apos;s AI Career Twin
+              </h2>
+              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#edf3f8] text-[#0a66c2]">
+                Grounded RAG
+              </span>
+            </div>
+            <p className="text-[12px] text-black/60">
+              Answers strictly from {firstName}&apos;s verified profile & posts. Refuses unverified
+              skills honestly.
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => void askTwin(`What projects has ${firstName} built?`)}
+                className="text-[11px] bg-[#f4f2ee] hover:bg-[#e7e5e0] rounded-full px-3 py-1 font-medium"
+              >
+                Verified projects
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void askTwin(
+                    `Does ${firstName} have production experience with Kubernetes and Terraform?`
+                  )
+                }
+                className="text-[11px] bg-[#fffbeb] border border-[#fde68a] text-[#b45309] rounded-full px-3 py-1 font-medium"
+              >
+                Test refusal (Kubernetes?)
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void askTwin();
+                }}
+                className="flex-1 rounded-full border border-black/25 px-3.5 py-2 text-[13px] focus:outline-none focus:border-[#0a66c2]"
+              />
+              <button
+                type="button"
+                onClick={() => void askTwin()}
+                disabled={asking}
+                className="btn-primary px-4 py-2 text-[13px] inline-flex items-center gap-1"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {asking ? "..." : "Ask"}
+              </button>
+            </div>
+            {twinRes && (
+              <div className="rounded-lg bg-[#f8fafc] border border-[#dfdedb] p-3 space-y-1.5 text-[13px]">
+                <div className="flex items-center justify-between text-[11px]">
+                  {twinRes.refused ? (
+                    <span className="inline-flex items-center gap-1 font-semibold text-[#b45309]">
+                      <ShieldAlert className="h-3.5 w-3.5" /> Honest Refusal (Unverified Skill)
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 font-semibold text-[#057642]">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Verified & Cited
+                    </span>
+                  )}
+                  <span className="text-black/50">
+                    {twinRes.model_name} · {twinRes.total_latency_ms}ms
+                  </span>
+                </div>
+                <p className="whitespace-pre-wrap leading-relaxed text-black/90">
+                  {twinRes.answer}
+                </p>
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* ── Right Sidebar (Exact Screenshot Stack) ───────────────────────── */}
+        <aside className="space-y-3">
+          {/* Warm Intro BFS Path Card */}
+          {!isSelf && introPath && introPath.connected && introPath.path.length > 1 && (
+            <div className="card p-4 space-y-2">
+              <h3 className="text-[14px] font-semibold text-black/90 flex items-center gap-1.5">
+                <Route className="h-4 w-4 text-[#0a66c2]" />
+                Warm Intro Path ({introPath.hops} {introPath.hops === 1 ? "hop" : "hops"})
+              </h3>
+              <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                {introPath.path.map((node, idx) => (
+                  <span key={node.id} className="inline-flex items-center gap-1">
+                    <Link
+                      href={`/profile/${node.id}`}
+                      className="font-semibold text-[#0a66c2] hover:underline"
+                    >
+                      {node.name.split(" ")[0]}
+                    </Link>
+                    {idx < introPath.path.length - 1 && (
+                      <ArrowRight className="h-3 w-3 text-black/45" />
+                    )}
+                  </span>
+                ))}
+              </div>
             </div>
           )}
+
+          {/* More profiles for you */}
+          <div className="card p-4 space-y-3">
+            <h3 className="text-[15px] font-semibold text-black/90">More profiles for you</h3>
+            <div className="divide-y divide-[#dfdedb]">
+              {moreProfiles.map((other) => {
+                const otherConnected = myConnectedIds.has(other.id);
+                return (
+                  <div key={other.id} className="py-3 first:pt-0 last:pb-0 flex gap-2.5">
+                    <Link href={`/profile/${other.id}`} className="shrink-0">
+                      <Avatar name={other.name} size="md" />
+                    </Link>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <Link
+                        href={`/profile/${other.id}`}
+                        className="text-[14px] font-semibold text-black/90 hover:text-[#0a66c2] hover:underline inline-flex items-center gap-1"
+                      >
+                        <span className="truncate">{other.name}</span>
+                        {other.verified_builder && (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-black/65 shrink-0" />
+                        )}
+                      </Link>
+                      <p className="text-[12px] text-black/60 line-clamp-2 leading-snug">
+                        {other.headline}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void handleConnect(other.id)}
+                        disabled={otherConnected || connectingId === other.id}
+                        className={`mt-1 px-3.5 py-1 rounded-full text-[12px] font-semibold inline-flex items-center gap-1 border ${
+                          otherConnected
+                            ? "border-black/25 text-black/60 bg-[#f4f2ee]"
+                            : "border-black/55 text-black/75 hover:bg-[#f4f2ee]"
+                        }`}
+                      >
+                        {otherConnected ? (
+                          <>
+                            <Check className="h-3.5 w-3.5" /> Connected
+                          </>
+                        ) : (
+                          <>
+                            <UserPlus className="h-3.5 w-3.5" /> Connect
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="pt-2 border-t border-[#dfdedb] text-center">
+              <Link
+                href="/network"
+                className="text-[13px] font-semibold text-black/70 hover:text-black inline-flex items-center gap-1"
+              >
+                Show all <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+
+          {/* People you may know */}
+          {peopleYouMayKnow.length > 0 && (
+            <div className="card p-4 space-y-3">
+              <div>
+                <h3 className="text-[15px] font-semibold text-black/90">People you may know</h3>
+                <p className="text-[12px] text-black/55">From {firstName}&apos;s industry</p>
+              </div>
+              <div className="divide-y divide-[#dfdedb]">
+                {peopleYouMayKnow.map((other) => {
+                  const isFol = !!followedIds[other.id];
+                  return (
+                    <div key={other.id} className="py-3 first:pt-0 last:pb-0 flex gap-2.5">
+                      <Link href={`/profile/${other.id}`} className="shrink-0">
+                        <Avatar name={other.name} size="md" />
+                      </Link>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <Link
+                          href={`/profile/${other.id}`}
+                          className="text-[14px] font-semibold text-black/90 hover:text-[#0a66c2] hover:underline block truncate"
+                        >
+                          {other.name}
+                        </Link>
+                        <p className="text-[12px] text-black/60 line-clamp-2 leading-snug">
+                          {other.headline}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFollowedIds((prev) => ({ ...prev, [other.id]: !prev[other.id] }))
+                          }
+                          className="mt-1 px-3.5 py-1 rounded-full border border-black/55 text-[12px] font-semibold text-black/75 hover:bg-[#f4f2ee]"
+                        >
+                          {isFol ? "Following ✓" : "+ Follow"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {/* ── Contact Info Modal ─────────────────────────────────────────────── */}
+      {contactOpen && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div className="card w-full max-w-md p-5 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#dfdedb] pb-3">
+              <h2 className="text-[18px] font-semibold">{user.name}</h2>
+              <button type="button" onClick={() => setContactOpen(false)}>
+                <X className="h-5 w-5 text-black/60" />
+              </button>
+            </div>
+            <div className="space-y-3 text-[13px]">
+              <div>
+                <p className="font-semibold text-black/90">Profile URL</p>
+                <p className="text-[#0a66c2]">linkai.local/profile/{user.id}</p>
+              </div>
+              <div>
+                <p className="font-semibold text-black/90">Handle</p>
+                <p className="text-black/70">@{user.handle}</p>
+              </div>
+              {user.github_url && (
+                <div>
+                  <p className="font-semibold text-black/90">GitHub</p>
+                  <a
+                    href={user.github_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[#0a66c2] hover:underline"
+                  >
+                    {user.github_url}
+                  </a>
+                </div>
+              )}
+              <div>
+                <p className="font-semibold text-black/90">Location</p>
+                <p className="text-black/70">{user.location}</p>
+              </div>
+            </div>
+          </div>
         </div>
-      </aside>
+      )}
+
+      {/* ── Edit Profile Modal ─────────────────────────────────────────────── */}
+      {editOpen && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div className="card w-full max-w-lg p-5 space-y-3.5 shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#dfdedb] pb-3">
+              <h2 className="text-[18px] font-semibold">Edit intro</h2>
+              <button type="button" onClick={() => setEditOpen(false)}>
+                <X className="h-5 w-5 text-black/60" />
+              </button>
+            </div>
+            <div className="space-y-3 text-[13px]">
+              <label className="block space-y-1">
+                <span className="font-semibold text-black/75">Headline</span>
+                <input
+                  value={editHeadline}
+                  onChange={(e) => setEditHeadline(e.target.value)}
+                  className="w-full rounded border border-black/25 px-3 py-1.5"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-semibold text-black/75">About</span>
+                <textarea
+                  rows={3}
+                  value={editBio}
+                  onChange={(e) => setEditBio(e.target.value)}
+                  className="w-full rounded border border-black/25 px-3 py-1.5"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="font-semibold text-black/75">Company</span>
+                  <input
+                    value={editCompany}
+                    onChange={(e) => setEditCompany(e.target.value)}
+                    className="w-full rounded border border-black/25 px-3 py-1.5"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="font-semibold text-black/75">Location</span>
+                  <input
+                    value={editLocation}
+                    onChange={(e) => setEditLocation(e.target.value)}
+                    className="w-full rounded border border-black/25 px-3 py-1.5"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className="font-semibold text-black/75">Skills (comma-separated)</span>
+                <input
+                  value={editSkills}
+                  onChange={(e) => setEditSkills(e.target.value)}
+                  className="w-full rounded border border-black/25 px-3 py-1.5"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#dfdedb]">
+              <button
+                type="button"
+                onClick={() => setEditOpen(false)}
+                className="px-4 py-1.5 rounded-full text-xs font-semibold text-black/65 hover:bg-[#f4f2ee]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveEdit()}
+                disabled={savingEdit}
+                className="btn-primary px-5 py-1.5 text-xs"
+              >
+                {savingEdit ? "Saving..." : "Save"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

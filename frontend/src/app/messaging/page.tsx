@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   CheckCheck,
   Image as ImageIcon,
@@ -28,9 +29,16 @@ interface ThreadMessage {
 
 const FILTER_PILLS = ["Focused", "Jobs", "Unread", "Connections", "AI Twin"];
 
-export default function MessagingPage() {
+function MessagingWorkspace() {
+  const searchParams = useSearchParams();
+  const initialUserId = searchParams.get("userId") || "rag_network";
   const [users, setUsers] = useState<User[]>([]);
-  const [activeId, setActiveId] = useState("rag_network");
+  const [activeId, setActiveId] = useState(initialUserId);
+
+  useEffect(() => {
+    const paramId = searchParams.get("userId");
+    if (paramId) setActiveId(paramId);
+  }, [searchParams]);
   const [activePill, setActivePill] = useState("Focused");
   const [searchList, setSearchList] = useState("");
   const [input, setInput] = useState("");
@@ -348,5 +356,13 @@ export default function MessagingPage() {
         </p>
       </aside>
     </div>
+  );
+}
+
+export default function MessagingPage() {
+  return (
+    <Suspense fallback={<div className="card p-6 text-sm text-black/60">Loading messaging...</div>}>
+      <MessagingWorkspace />
+    </Suspense>
   );
 }

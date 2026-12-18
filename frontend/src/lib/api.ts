@@ -58,11 +58,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   getUsers: () => request<User[]>("/api/users"),
   getUser: (userId: string) => request<User>(`/api/users/${userId}`),
+  updateUser: (
+    userId: string,
+    payload: Partial<{
+      headline: string;
+      bio: string;
+      company: string;
+      location: string;
+      open_to_work: boolean;
+      skills: string[];
+    }>
+  ) =>
+    request<User>(`/api/users/${encodeURIComponent(userId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
 
-  getPosts: (tag?: string, viewer_id?: string) => {
+  getPosts: (tag?: string, viewer_id?: string, author_id?: string) => {
     const sp = new URLSearchParams();
     if (tag) sp.set("tag", tag);
     if (viewer_id) sp.set("viewer_id", viewer_id);
+    if (author_id) sp.set("author_id", author_id);
     const qs = sp.toString();
     return request<Post[]>(qs ? `/api/posts?${qs}` : "/api/posts");
   },
@@ -87,6 +103,30 @@ export const api = {
   getJobMatchesForUser: (userId: string) =>
     request<JobMatch[]>(`/api/jobs/matches/for-user/${userId}`),
 
+  getConnections: (userId?: string) =>
+    request<
+      {
+        id: string;
+        user_a_id: string;
+        user_b_id: string;
+        status: string;
+        context: string;
+        created_at: string;
+      }[]
+    >(
+      userId
+        ? `/api/connections?user_id=${encodeURIComponent(userId)}`
+        : "/api/connections"
+    ),
+  createConnection: (user_a_id: string, user_b_id: string, context = "Connected via LinkAI") =>
+    request<{ id: string; user_a_id: string; user_b_id: string }>("/api/connections", {
+      method: "POST",
+      body: JSON.stringify({ user_a_id, user_b_id, context }),
+    }),
+  getMutuals: (userId: string, otherUserId: string) =>
+    request<User[]>(
+      `/api/connections/${encodeURIComponent(userId)}/mutuals?other_user_id=${encodeURIComponent(otherUserId)}`
+    ),
   getWarmIntroPath: (sourceId: string, targetId: string) =>
     request<WarmIntroPath>(
       `/api/connections/path?source_id=${encodeURIComponent(sourceId)}&target_id=${encodeURIComponent(targetId)}`
