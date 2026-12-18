@@ -1,0 +1,182 @@
+import type {
+  AgentTraceEvent,
+  CommentItem,
+  ComposePostResponse,
+  CopilotResponse,
+  Job,
+  JobMatch,
+  MetricsSummary,
+  Post,
+  RAGResponse,
+  RecruiterSearchResponse,
+  ResumeParseResponse,
+  SearchResponse,
+  ThreadSummaryResponse,
+  TraceRecord,
+  User,
+  WarmIntroPath,
+} from "./types";
+
+export const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://127.0.0.1:8000";
+
+export const ACTIVE_USER_ID = "u_aarav";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const err = (await res.json()) as { detail?: string };
+      if (err.detail) detail = err.detail;
+    } catch {
+      // ignore non-json errors
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  getUsers: () => request<User[]>("/api/users"),
+  getUser: (userId: string) => request<User>(`/api/users/${userId}`),
+
+  getPosts: (tag?: string) =>
+    request<Post[]>(tag ? `/api/posts?tag=${encodeURIComponent(tag)}` : "/api/posts"),
+  createPost: (author_id: string, content: string, tags: string[] = []) =>
+    request<Post>("/api/posts", {
+      method: "POST",
+      body: JSON.stringify({ author_id, content, tags }),
+    }),
+  likePost: (postId: string) => request<Post>(`/api/posts/${postId}/like`, { method: "POST" }),
+  getComments: (postId: string) => request<CommentItem[]>(`/api/posts/${postId}/comments`),
+  createComment: (postId: string, author_id: string, content: string) =>
+    request<CommentItem>(`/api/posts/${postId}/comments`, {
+      method: "POST",
+      body: JSON.stringify({ author_id, content }),
+    }),
+
+  getJobs: () => request<Job[]>("/api/jobs"),
+  getJobMatchesForUser: (userId: string) =>
+    request<JobMatch[]>(`/api/jobs/matches/for-user/${userId}`),
+
+  getWarmIntroPath: (sourceId: string, targetId: string) =>
+    request<WarmIntroPath>(
+      `/api/connections/path?source_id=${encodeURIComponent(sourceId)}&target_id=${encodeURIComponent(targetId)}`
+    ),
+
+  search: (params: {
+    q: string;
+    mode: "hybrid" | "bm25" | "vector";
+    entity_types?: string;
+    is_remote?: boolean;
+    experience_level?: string;
+  }) => {
+    const sp = new URLSearchParams({ q: params.q, mode: params.mode, top_k: "10" });
+    if (params.entity_types) sp.set("entity_types", params.entity_types);
+    if (params.is_remote !== undefined) sp.set("is_remote", String(params.is_remote));
+    if (params.experience_level) sp.set("experience_level", params.experience_level);
+    return request<SearchResponse>(`/api/search?${sp.toString()}`);
+  },
+
+  askNetwork: (query: string, top_k = 5) =>
+    request<RAGResponse>("/api/ai/ask-network", {
+      method: "POST",
+      body: JSON.stringify({ query, top_k }),
+    }),
+
+  askTwin: (userId: string, question: string) =>
+    request<RAGResponse>(`/api/ai/twin/${encodeURIComponent(userId)}`, {
+      method: "POST",
+      body: JSON.stringify({ question }),
+    }),
+
+  composePost: (
+    idea: string,
+    tone: "professional" | "storytelling" | "concise" | "technical"
+  ) =>
+    request<ComposePostResponse>("/api/ai/compose-post", {
+      method: "POST",
+      body: JSON.stringify({ idea, tone }),
+    }),
+
+  summarizeThread: (postId: string) =>
+    request<ThreadSummaryResponse>(`/api/ai/summarize-thread/${encodeURIComponent(postId)}`, {
+      method: "POST",
+    }),
+
+  parseResume: (raw_text: string) =>
+    request<ResumeParseResponse>("/api/ai/parse-resume", {
+      method: "POST",
+      body: JSON.stringify({ raw_text }),
+    }),
+
+  recruiterSearch: (query: string, top_k = 6) =>
+    request<RecruiterSearchResponse>("/api/ai/recruiter-search", {
+      method: "POST",
+      body: JSON.stringify({ query, top_k }),
+    }),
+
+  getMetrics: () => request<MetricsSummary>("/api/metrics"),
+  getTraces: () => request<TraceRecord[]>("/api/traces?limit=40"),
+  submitFeedback: (trace_id: string, rating: 1 | -1, note = "") =>
+    request<{ id: string }>("/api/feedback", {
+      method: "POST",
+      body: JSON.stringify({ trace_id, rating, note }),
+    }),
+  clearCache: () => request<{ status: string }>("/api/ai/cache/clear", { method: "POST" }),
+};
+
+export async function streamCopilot(
+  payload: {
+    user_id: string;
+    job_id: string;
+    goal: string;
+    simulate_ungrounded_first_draft: boolean;
+  },
+  onTrace: (event: AgentTraceEvent) => void,
+  onResult: (result: CopilotResponse) => void
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/ai/copilot/stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok || !res.body) {
+    throw new Error(`Copilot stream failed (${res.status})`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const chunks = buffer.split("\n\n");
+    buffer = chunks.pop() ?? "";
+
+    for (const chunk of chunks) {
+      let eventType = "";
+      let dataLine = "";
+      for (const line of chunk.split("\n")) {
+        if (line.startsWith("event: ")) eventType = line.slice(7).trim();
+        if (line.startsWith("data: ")) dataLine = line.slice(6).trim();
+      }
+      if (!eventType || !dataLine) continue;
+      const parsed = JSON.parse(dataLine);
+      if (eventType === "trace") {
+        onTrace(parsed as AgentTraceEvent);
+      } else if (eventType === "result") {
+        onResult(parsed as CopilotResponse);
+      }
+    }
+  }
+}

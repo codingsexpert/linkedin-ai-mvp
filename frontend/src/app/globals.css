@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #f4f2ee;
+  --surface: #ffffff;
+  --border-hairline: #e2e0da;
+  --ink: #191919;
+  --ink-muted: #5f6368;
+  --brand: #0a66c2;
+  --brand-hover: #004182;
+  --ok: #057642;
+  --warn: #b45309;
+  --danger: #be123c;
+}
+
+body {
+  background: var(--bg-canvas);
+  color: var(--ink);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+}
+
+.btn-primary {
+  background: var(--brand);
+  color: #ffffff;
+  border-radius: 9999px;
+  font-weight: 600;
+  transition: background-color 140ms ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background: #ffffff;
+  color: var(--brand);
+  border: 1px solid var(--brand);
+  border-radius: 9999px;
+  font-weight: 600;
+  transition: background-color 140ms ease;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: #eef5fc;
+}
