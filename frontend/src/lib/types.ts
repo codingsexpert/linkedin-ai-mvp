@@ -275,6 +275,7 @@ export interface RecruiterSearchResponse {
 
 export interface TraceRecord {
   id: string;
+  request_id?: string;
   endpoint: string;
   model_tier: string;
   model_name: string;
@@ -312,4 +313,26 @@ export interface MetricsSummary {
     estimated_latency_saved_ms: number;
     estimated_cost_saved_usd: number;
   };
+  index_manager?: {
+    index_version: number;
+    doc_count: number;
+    dirty: boolean;
+    build_count: number;
+    index_cache_hits: number;
+    embeddings_loaded_from_db: number;
+    embeddings_computed: number;
+    last_build_ms: number;
+    embedding_dim: number;
+  };
+  circuit_breakers?: Record<
+    string,
+    {
+      state: string;
+      consecutive_failures: number;
+      total_failures: number;
+      total_successes: number;
+      short_circuited_requests: number;
+    }
+  >;
+  prompt_versions?: Record<string, string>;
 }

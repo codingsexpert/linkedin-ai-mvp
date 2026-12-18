@@ -93,43 +93,84 @@ export default function AIConsolePage() {
       )}
 
       {metrics && (
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {[
-            { label: "Total AI Requests", value: String(metrics.total_requests) },
-            {
-              label: "Semantic Cache Hit Rate",
-              value: `${Math.round(metrics.cache_hit_rate * 100)}%`,
-            },
-            {
-              label: "Verification Pass Rate",
-              value: `${Math.round(metrics.verification_pass_rate * 100)}%`,
-            },
-            {
-              label: "Avg / P95 Latency",
-              value: `${metrics.avg_latency_ms} / ${metrics.p95_latency_ms} ms`,
-            },
-            {
-              label: "Guardrail Flag Rate",
-              value: `${Math.round(metrics.guardrail_flag_rate * 100)}%`,
-            },
-            {
-              label: "Cache Entries (thr " + metrics.semantic_cache.threshold + ")",
-              value: `${metrics.semantic_cache.size} / ${metrics.semantic_cache.max_size}`,
-            },
-            {
-              label: "Tokens (In / Out)",
-              value: `${metrics.total_prompt_tokens} / ${metrics.total_completion_tokens}`,
-            },
-            {
-              label: "Feedback (👍 / 👎)",
-              value: `${metrics.feedback.thumbs_up} / ${metrics.feedback.thumbs_down}`,
-            },
-          ].map((stat) => (
-            <div key={stat.label} className="card p-4">
-              <p className="text-[11px] text-[#5f6368] font-medium">{stat.label}</p>
-              <p className="text-lg font-semibold mt-1 text-[#191919]">{stat.value}</p>
+        <section className="space-y-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[
+              { label: "Total AI Requests", value: String(metrics.total_requests) },
+              {
+                label: "Semantic Cache Hit Rate",
+                value: `${Math.round(metrics.cache_hit_rate * 100)}%`,
+              },
+              {
+                label: "Verification Pass Rate",
+                value: `${Math.round(metrics.verification_pass_rate * 100)}%`,
+              },
+              {
+                label: "Avg / P95 Latency",
+                value: `${metrics.avg_latency_ms} / ${metrics.p95_latency_ms} ms`,
+              },
+              {
+                label: "Guardrail Flag Rate",
+                value: `${Math.round(metrics.guardrail_flag_rate * 100)}%`,
+              },
+              {
+                label: "Cache Entries (thr " + metrics.semantic_cache.threshold + ")",
+                value: `${metrics.semantic_cache.size} / ${metrics.semantic_cache.max_size}`,
+              },
+              {
+                label: "Index Hits / DB Vectors",
+                value: `${metrics.index_manager?.index_cache_hits ?? 0} / ${metrics.index_manager?.embeddings_loaded_from_db ?? 0}`,
+              },
+              {
+                label: "Feedback (👍 / 👎)",
+                value: `${metrics.feedback.thumbs_up} / ${metrics.feedback.thumbs_down}`,
+              },
+            ].map((stat) => (
+              <div key={stat.label} className="card p-4">
+                <p className="text-[11px] text-[#5f6368] font-medium">{stat.label}</p>
+                <p className="text-lg font-semibold mt-1 text-[#191919]">{stat.value}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div className="card p-4 space-y-1.5">
+              <p className="font-semibold text-[#191919]">Versioned Prompts</p>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(metrics.prompt_versions ?? {}).map(([pid, ver]) => (
+                  <span
+                    key={pid}
+                    className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#f4f2ee] text-[#191919]"
+                  >
+                    {pid}@{ver}
+                  </span>
+                ))}
+              </div>
             </div>
-          ))}
+            <div className="card p-4 space-y-1.5">
+              <p className="font-semibold text-[#191919]">Circuit Breakers</p>
+              {Object.keys(metrics.circuit_breakers ?? {}).length === 0 ? (
+                <p className="text-[#5f6368]">
+                  All providers closed/idle (local demo mode active).
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {Object.entries(metrics.circuit_breakers ?? {}).map(([prov, info]) => (
+                    <span
+                      key={prov}
+                      className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                        info.state === "open"
+                          ? "bg-[#ffe4e6] text-[#be123c]"
+                          : "bg-[#dcfce7] text-[#057642]"
+                      }`}
+                    >
+                      {prov}: {info.state}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </section>
       )}
 
@@ -195,6 +236,11 @@ export default function AIConsolePage() {
                 <p>
                   <strong>Trace ID:</strong> <code>{selected.id}</code>
                 </p>
+                {selected.request_id && (
+                  <p>
+                    <strong>Request ID:</strong> <code>{selected.request_id}</code>
+                  </p>
+                )}
                 <p>
                   <strong>Model:</strong> {selected.model_name} ({selected.model_tier})
                 </p>

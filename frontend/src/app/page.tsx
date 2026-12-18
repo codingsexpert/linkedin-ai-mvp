@@ -10,7 +10,8 @@ import {
   Sparkles,
   ThumbsUp,
 } from "lucide-react";
-import { ACTIVE_USER_ID, api } from "@/lib/api";
+import { api } from "@/lib/api";
+import { usePersona } from "@/components/PersonaContext";
 import type { CommentItem, Post, ThreadSummaryResponse, User } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 
@@ -24,6 +25,7 @@ function formatRelative(iso: string): string {
 }
 
 export default function FeedPage() {
+  const { personaId, personaLabel } = usePersona();
   const [activeUser, setActiveUser] = useState<User | null>(null);
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,7 +46,7 @@ export default function FeedPage() {
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([api.getUser(ACTIVE_USER_ID), api.getPosts()])
+    Promise.all([api.getUser(personaId), api.getPosts()])
       .then(([user, feed]) => {
         if (!mounted) return;
         setActiveUser(user);
@@ -59,7 +61,7 @@ export default function FeedPage() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [personaId]);
 
   async function handleAIDraft() {
     if (draft.trim().length < 5) return;
@@ -80,7 +82,7 @@ export default function FeedPage() {
     setPublishing(true);
     setError("");
     try {
-      const created = await api.createPost(ACTIVE_USER_ID, draft.trim(), []);
+      const created = await api.createPost(personaId, draft.trim(), []);
       setPosts((prev) => [created, ...prev]);
       setDraft("");
     } catch (err) {
@@ -116,7 +118,7 @@ export default function FeedPage() {
     const text = (override ?? commentInput[postId] ?? "").trim();
     if (!text) return;
     try {
-      const item = await api.createComment(postId, ACTIVE_USER_ID, text);
+      const item = await api.createComment(postId, personaId, text);
       setCommentsMap((prev) => ({ ...prev, [postId]: [...(prev[postId] ?? []), item] }));
       setCommentInput((prev) => ({ ...prev, [postId]: "" }));
       setPosts((prev) =>
@@ -148,14 +150,14 @@ export default function FeedPage() {
           <div className="h-14 bg-[#0a66c2]" />
           <div className="px-4 pb-4 -mt-8">
             <div className="ring-2 ring-white rounded-full inline-block">
-              <Avatar name={activeUser?.name ?? "Aarav Sharma"} size="lg" />
+              <Avatar name={activeUser?.name ?? personaLabel} size="lg" />
             </div>
             <div className="mt-2">
               <Link
-                href={`/profile/${ACTIVE_USER_ID}`}
+                href={`/profile/${personaId}`}
                 className="font-semibold text-[15px] hover:underline flex items-center gap-1"
               >
-                {activeUser?.name ?? "Aarav Sharma"}
+                {activeUser?.name ?? personaLabel}
                 {activeUser?.verified_builder && (
                   <CheckCircle2 className="h-4 w-4 text-[#057642]" />
                 )}

@@ -3,10 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Briefcase, MapPin, ShieldAlert, Sparkles } from "lucide-react";
-import { ACTIVE_USER_ID, api } from "@/lib/api";
+import { api } from "@/lib/api";
+import { usePersona } from "@/components/PersonaContext";
 import type { Job, JobMatch } from "@/lib/types";
 
 export default function JobsPage() {
+  const { personaId, personaLabel } = usePersona();
   const [matches, setMatches] = useState<JobMatch[]>([]);
   const [jobsById, setJobsById] = useState<Record<string, Job>>({});
   const [loading, setLoading] = useState(true);
@@ -15,7 +17,8 @@ export default function JobsPage() {
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([api.getJobMatchesForUser(ACTIVE_USER_ID), api.getJobs()])
+    setLoading(true);
+    Promise.all([api.getJobMatchesForUser(personaId), api.getJobs()])
       .then(([m, jobs]) => {
         if (!mounted) return;
         const map: Record<string, Job> = {};
@@ -32,7 +35,7 @@ export default function JobsPage() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [personaId]);
 
   const visible = hideLowTrust ? matches.filter((m) => m.trust_score >= 0.5) : matches;
 
@@ -42,7 +45,7 @@ export default function JobsPage() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Jobs & AI Match Scores</h1>
           <p className="text-xs text-[#5f6368] mt-1">
-            Ranked for <strong>Aarav Sharma</strong> using required/preferred skill coverage,
+            Ranked for <strong>{personaLabel}</strong> using required/preferred skill coverage,
             embedding similarity, experience fit, and scam/trust screening.
           </p>
         </div>

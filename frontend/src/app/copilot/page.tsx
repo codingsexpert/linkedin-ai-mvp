@@ -10,16 +10,22 @@ import {
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
-import { ACTIVE_USER_ID, api, streamCopilot } from "@/lib/api";
+import { api, streamCopilot } from "@/lib/api";
+import { usePersona } from "@/components/PersonaContext";
 import type { AgentTraceEvent, CopilotResponse, Job, User } from "@/lib/types";
 
 function CopilotWorkspace() {
+  const { personaId } = usePersona();
   const searchParams = useSearchParams();
   const initialJobId = searchParams.get("jobId") || "j_01";
 
   const [users, setUsers] = useState<User[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [userId, setUserId] = useState(ACTIVE_USER_ID);
+  const [userId, setUserId] = useState(personaId);
+
+  useEffect(() => {
+    setUserId(personaId);
+  }, [personaId]);
   const [jobId, setJobId] = useState(initialJobId);
   const [goal, setGoal] = useState(
     "Identify my skill gaps, build a 2-week plan, and draft a grounded referral DM."

@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, Route, Search, Sparkles } from "lucide-react";
-import { ACTIVE_USER_ID, api } from "@/lib/api";
+import { api } from "@/lib/api";
+import { usePersona } from "@/components/PersonaContext";
 import type { RecruiterSearchResponse, User, WarmIntroPath } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 
 export default function NetworkPage() {
+  const { personaId, personaLabel } = usePersona();
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -60,7 +62,7 @@ export default function NetworkPage() {
     setFindingPath(true);
     setError("");
     try {
-      const res = await api.getWarmIntroPath(ACTIVE_USER_ID, targetId);
+      const res = await api.getWarmIntroPath(personaId, targetId);
       setPathRes(res);
     } catch (err) {
       setError((err as Error).message);
@@ -135,7 +137,7 @@ export default function NetworkPage() {
             <span>Warm Intro Pathfinder (BFS Graph)</span>
           </div>
           <p className="text-xs text-[#5f6368]">
-            Find the shortest accepted connection path from <strong>Aarav Sharma</strong> to any
+            Find the shortest accepted connection path from <strong>{personaLabel}</strong> to any
             member in the network.
           </p>
           <div className="flex gap-2">
@@ -145,7 +147,7 @@ export default function NetworkPage() {
               className="flex-1 rounded-full border border-[#d6d3cd] bg-white px-3 py-1.5 text-xs"
             >
               {users
-                .filter((u) => u.id !== ACTIVE_USER_ID)
+                .filter((u) => u.id !== personaId)
                 .map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name} — {u.company}

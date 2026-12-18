@@ -22,11 +22,21 @@ export const API_BASE =
 
 export const ACTIVE_USER_ID = "u_aarav";
 
+let currentAuthToken = "";
+
+export function setAuthToken(token: string) {
+  currentAuthToken = token;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const authHeader: Record<string, string> = currentAuthToken
+    ? { Authorization: `Bearer ${currentAuthToken}` }
+    : {};
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...authHeader,
       ...(init?.headers ?? {}),
     },
     cache: "no-store",
@@ -126,6 +136,14 @@ export const api = {
 
   getMetrics: () => request<MetricsSummary>("/api/metrics"),
   getTraces: () => request<TraceRecord[]>("/api/traces?limit=40"),
+  issueToken: (user_id: string) =>
+    request<{ access_token: string; user_id: string; name: string; role: string }>(
+      "/api/auth/token",
+      {
+        method: "POST",
+        body: JSON.stringify({ user_id }),
+      }
+    ),
   submitFeedback: (trace_id: string, rating: 1 | -1, note = "") =>
     request<{ id: string }>("/api/feedback", {
       method: "POST",
