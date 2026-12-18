@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
   ChevronDown,
@@ -25,8 +26,10 @@ const SAMPLE_QUERIES = [
   "reducing llm api bills with caching",
 ];
 
-export default function SearchPage() {
-  const [query, setQuery] = useState("Who works with FastAPI and hybrid RAG retrieval?");
+function SearchWorkspace() {
+  const searchParams = useSearchParams();
+  const initialQ = searchParams.get("q") || "Who works with FastAPI and hybrid RAG retrieval?";
+  const [query, setQuery] = useState(initialQ);
   const [mode, setMode] = useState<SearchMode>("hybrid");
   const [entityType, setEntityType] = useState<string>("");
   const [searchRes, setSearchRes] = useState<SearchResponse | null>(null);
@@ -36,26 +39,37 @@ export default function SearchPage() {
   const [expandedScores, setExpandedScores] = useState<Record<string, boolean>>({});
   const [feedbackSent, setFeedbackSent] = useState<string>("");
 
-  async function runBoth(overrideQuery?: string) {
-    const q = (overrideQuery ?? query).trim();
-    if (!q) return;
-    if (overrideQuery) setQuery(overrideQuery);
-    setLoading(true);
-    setError("");
-    setFeedbackSent("");
-    try {
-      const [s, r] = await Promise.all([
-        api.search({ q, mode, entity_types: entityType || undefined }),
-        api.askNetwork(q, 5),
-      ]);
-      setSearchRes(s);
-      setRagRes(r);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setLoading(false);
+  const runBoth = useCallback(
+    async (overrideQuery?: string) => {
+      const q = (overrideQuery ?? query).trim();
+      if (!q) return;
+      if (overrideQuery) setQuery(overrideQuery);
+      setLoading(true);
+      setError("");
+      setFeedbackSent("");
+      try {
+        const [s, r] = await Promise.all([
+          api.search({ q, mode, entity_types: entityType || undefined }),
+          api.askNetwork(q, 5),
+        ]);
+        setSearchRes(s);
+        setRagRes(r);
+      } catch (err) {
+        setError((err as Error).message);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [query, mode, entityType]
+  );
+
+  useEffect(() => {
+    const paramQ = searchParams.get("q");
+    if (paramQ && paramQ.trim()) {
+      void runBoth(paramQ.trim());
     }
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   async function sendFeedback(rating: 1 | -1) {
     if (!ragRes?.trace_id) return;
@@ -329,5 +343,13 @@ export default function SearchPage() {
         </section>
       )}
     </div>
+  );
+}
+
+export default function SearchPage() {
+  return (
+    <Suspense fallback={<div className="card p-6 text-sm text-black/60">Loading search...</div>}>
+      <SearchWorkspace />
+    </Suspense>
   );
 }

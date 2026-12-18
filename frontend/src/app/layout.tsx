@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import { MessagingDock } from "@/components/MessagingDock";
 import { Navbar } from "@/components/Navbar";
 import { PersonaProvider } from "@/components/PersonaContext";
 import "./globals.css";
@@ -19,10 +20,11 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={inter.variable}>
-      <body className="font-sans antialiased min-h-screen">
+      <body className="font-sans antialiased min-h-screen pb-14">
         <PersonaProvider>
           <Navbar />
-          <main className="mx-auto max-w-6xl px-4 sm:px-6 py-6">{children}</main>
+          <main className="mx-auto max-w-[1128px] px-4 py-6">{children}</main>
+          <MessagingDock />
         </PersonaProvider>
       </body>
     </html>
