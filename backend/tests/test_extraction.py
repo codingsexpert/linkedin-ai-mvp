@@ -92,8 +92,7 @@ async def test_post_creation_runs_auto_moderation_and_auto_tagging(client: Async
         json={
             "author_id": "u_aarav",
             "content": (
-                "Guaranteed payout $5000! Reach me at leak@example.com "
-                "key sk-1234567890abcdefghij"
+                "Guaranteed payout $5000! Reach me at leak@example.com key sk-1234567890abcdefghij"
             ),
             "tags": [],
         },
