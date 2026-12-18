@@ -42,7 +42,7 @@ class SemanticCache:
     def __init__(
         self,
         *,
-        threshold: float = 0.92,
+        threshold: float = 0.88,
         max_size: int = 256,
         ttl_seconds: float = 3600.0,
         embedder: EmbeddingProvider | None = None,

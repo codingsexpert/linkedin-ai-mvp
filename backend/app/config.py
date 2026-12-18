@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     embedding_provider: str = "local"
 
     semantic_cache_enabled: bool = True
-    semantic_cache_threshold: float = 0.92
+    semantic_cache_threshold: float = 0.88
     enable_guardrails: bool = True
     max_agent_retries: int = 2
 
