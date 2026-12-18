@@ -1,6 +1,7 @@
 """Hybrid search and explainable job matching API endpoints."""
 
 import time
+from collections import defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
@@ -14,12 +15,14 @@ from app.ai.retrieval import (
     SearchFilter,
 )
 from app.db.database import get_db
-from app.db.models import Job, User
+from app.db.models import Connection, Job, User
 from app.schemas.retrieval import (
     JobMatchResponse,
     SearchResponse,
     SearchResultItem,
     SearchScoreBreakdown,
+    SearchSuggestionItem,
+    SearchSuggestResponse,
 )
 
 router = APIRouter(tags=["search-and-matching"])
@@ -51,6 +54,119 @@ def _serialize_match(result: JobMatchResult) -> JobMatchResponse:
         trust_warning=result.trust_warning,
         explanation=result.explanation,
     )
+
+
+@router.get("/api/search/suggest", response_model=SearchSuggestResponse)
+async def search_suggest(
+    q: str = Query(..., min_length=1, max_length=120),
+    viewer_id: str | None = Query(default=None),
+    limit: int = Query(default=7, ge=1, le=12),
+    db: AsyncSession = Depends(get_db),
+) -> SearchSuggestResponse:
+    """Fast prefix + degree-ranked typeahead endpoint for the top search bar."""
+    start = time.perf_counter()
+    needle = q.strip().lower()
+    if not needle:
+        return SearchSuggestResponse(query=q, latency_ms=0.0, suggestions=[])
+
+    users = list((await db.scalars(select(User))).all())
+    jobs = list((await db.scalars(select(Job))).all())
+    edges = list(
+        (await db.scalars(select(Connection).where(Connection.status == "accepted"))).all()
+    )
+
+    # Compute 1st and 2nd degree sets relative to viewer_id
+    adj: dict[str, set[str]] = defaultdict(set)
+    for edge in edges:
+        adj[edge.user_a_id].add(edge.user_b_id)
+        adj[edge.user_b_id].add(edge.user_a_id)
+
+    first_deg = adj.get(viewer_id, set()) if viewer_id else set()
+    second_deg: set[str] = set()
+    if viewer_id:
+        for friend in first_deg:
+            second_deg.update(adj.get(friend, set()))
+        second_deg.discard(viewer_id)
+        second_deg -= first_deg
+
+    scored: list[SearchSuggestionItem] = []
+
+    for u in users:
+        name_l = u.name.lower()
+        words = name_l.split()
+        handle_l = u.handle.lower()
+        headline_l = u.headline.lower()
+        company_l = u.company.lower()
+        skills_l = [s.lower() for s in u.skills]
+
+        base = 0.0
+        if name_l.startswith(needle):
+            base = 100.0
+        elif any(w.startswith(needle) for w in words):
+            base = 85.0
+        elif handle_l.startswith(needle) or company_l.startswith(needle):
+            base = 68.0
+        elif any(s.startswith(needle) for s in skills_l):
+            base = 62.0
+        elif needle in name_l:
+            base = 52.0
+        elif needle in headline_l or needle in company_l or any(needle in s for s in skills_l):
+            base = 38.0
+
+        if base <= 0.0:
+            continue
+
+        if viewer_id and u.id == viewer_id:
+            degree, boost = "You", 14.0
+        elif u.id in first_deg:
+            degree, boost = "1st", 9.0
+        elif u.id in second_deg:
+            degree, boost = "2nd", 5.0
+        else:
+            degree, boost = "3rd+", 0.0
+
+        if u.verified_builder:
+            boost += 3.0
+
+        scored.append(
+            SearchSuggestionItem(
+                doc_id=u.id,
+                entity_type="user",
+                title=u.name,
+                subtitle=u.headline,
+                degree=degree,
+                verified_builder=u.verified_builder,
+                score=round(base + boost, 2),
+                href=f"/profile/{u.id}",
+            )
+        )
+
+    for j in jobs:
+        title_l = j.title.lower()
+        company_l = j.company.lower()
+        skills_l = [s.lower() for s in [*j.required_skills, *j.preferred_skills]]
+        j_score = 0.0
+        if title_l.startswith(needle) or company_l.startswith(needle):
+            j_score = 55.0
+        elif needle in title_l or needle in company_l or any(needle in s for s in skills_l):
+            j_score = 32.0
+        if j_score > 0.0 and j.trust_score >= 0.5:
+            scored.append(
+                SearchSuggestionItem(
+                    doc_id=j.id,
+                    entity_type="job",
+                    title=j.title,
+                    subtitle=f"{j.company} · {j.location}",
+                    degree="Job",
+                    verified_builder=False,
+                    score=j_score,
+                    href=f"/copilot?jobId={j.id}",
+                )
+            )
+
+    scored.sort(key=lambda item: (-item.score, item.title.lower()))
+    elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
+    return SearchSuggestResponse(query=q, latency_ms=elapsed_ms, suggestions=scored[:limit])
 
 
 @router.get("/api/search", response_model=SearchResponse)

@@ -103,3 +103,19 @@ async def test_job_match_scores_and_trust_warning(client: AsyncClient) -> None:
     percentages = [item["match_percentage"] for item in ranked]
     assert percentages == sorted(percentages, reverse=True)
     assert ranked[0]["job_id"] in {"j_01", "j_02", "j_09"}
+
+
+async def test_search_suggest_prefix_and_degree_ranking(client: AsyncClient) -> None:
+    resp = await client.get("/api/search/suggest?q=a&viewer_id=u_aarav&limit=6")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["suggestions"]) >= 2
+    top = body["suggestions"][0]
+    assert top["doc_id"] == "u_aarav"
+    assert top["degree"] == "You"
+
+    # Degree check: Priya is 1st degree, Meera is 2nd degree for Aarav
+    p_resp = await client.get("/api/search/suggest?q=priya&viewer_id=u_aarav")
+    assert p_resp.json()["suggestions"][0]["degree"] == "1st"
+    m_resp = await client.get("/api/search/suggest?q=meera&viewer_id=u_aarav")
+    assert m_resp.json()["suggestions"][0]["degree"] == "2nd"

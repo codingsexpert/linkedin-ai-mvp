@@ -11,6 +11,7 @@ import type {
   RecruiterSearchResponse,
   ResumeParseResponse,
   SearchResponse,
+  SearchSuggestResponse,
   ThreadSummaryResponse,
   TraceRecord,
   User,
@@ -90,6 +91,12 @@ export const api = {
     request<WarmIntroPath>(
       `/api/connections/path?source_id=${encodeURIComponent(sourceId)}&target_id=${encodeURIComponent(targetId)}`
     ),
+
+  searchSuggest: (q: string, viewer_id?: string, signal?: AbortSignal) => {
+    const sp = new URLSearchParams({ q, limit: "7" });
+    if (viewer_id) sp.set("viewer_id", viewer_id);
+    return request<SearchSuggestResponse>(`/api/search/suggest?${sp.toString()}`, { signal });
+  },
 
   search: (params: {
     q: string;

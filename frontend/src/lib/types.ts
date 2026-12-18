@@ -122,6 +122,23 @@ export interface SearchResultItem {
   scores: SearchScoreBreakdown;
 }
 
+export interface SearchSuggestionItem {
+  doc_id: string;
+  entity_type: "user" | "job";
+  title: string;
+  subtitle: string;
+  degree: string;
+  verified_builder: boolean;
+  score: number;
+  href: string;
+}
+
+export interface SearchSuggestResponse {
+  query: string;
+  latency_ms: number;
+  suggestions: SearchSuggestionItem[];
+}
+
 export interface SearchResponse {
   query: string;
   mode: "hybrid" | "bm25" | "vector";

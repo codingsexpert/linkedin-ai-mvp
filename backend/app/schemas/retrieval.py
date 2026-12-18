@@ -37,6 +37,23 @@ class SearchResponse(BaseModel):
     results: list[SearchResultItem]
 
 
+class SearchSuggestionItem(BaseModel):
+    doc_id: str
+    entity_type: Literal["user", "job"]
+    title: str
+    subtitle: str
+    degree: str = ""
+    verified_builder: bool = False
+    score: float
+    href: str
+
+
+class SearchSuggestResponse(BaseModel):
+    query: str
+    latency_ms: float
+    suggestions: list[SearchSuggestionItem]
+
+
 class JobMatchResponse(BaseModel):
     user_id: str
     job_id: str
