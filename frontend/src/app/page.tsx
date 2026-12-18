@@ -100,6 +100,7 @@ export default function FeedPage() {
   const [commentInput, setCommentInput] = useState<Record<string, string>>({});
   const [summaryMap, setSummaryMap] = useState<Record<string, ThreadSummaryResponse>>({});
   const [summarizingId, setSummarizingId] = useState<string | null>(null);
+  const [likingIds, setLikingIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let mounted = true;
@@ -156,11 +157,15 @@ export default function FeedPage() {
   }
 
   async function handleLike(postId: string) {
+    if (likingIds[postId]) return;
+    setLikingIds((prev) => ({ ...prev, [postId]: true }));
     try {
       const updated = await api.likePost(postId, personaId);
       setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)));
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setLikingIds((prev) => ({ ...prev, [postId]: false }));
     }
   }
 
@@ -567,7 +572,8 @@ export default function FeedPage() {
                       onClick={() => void toggleComments(post.id)}
                       className="hover:underline hover:text-[#0a66c2]"
                     >
-                      {post.comments_count} comments · {post.shares_count} reposts
+                      {post.comments_count} {post.comments_count === 1 ? "comment" : "comments"} ·{" "}
+                      {post.shares_count} reposts
                     </button>
                   </div>
 
@@ -576,7 +582,8 @@ export default function FeedPage() {
                     <button
                       type="button"
                       onClick={() => void handleLike(post.id)}
-                      className={`flex items-center justify-center gap-1.5 py-2.5 rounded-md hover:bg-[#edf3f8] transition-colors ${
+                      disabled={!!likingIds[post.id]}
+                      className={`flex items-center justify-center gap-1.5 py-2.5 rounded-md hover:bg-[#edf3f8] transition-colors disabled:opacity-60 ${
                         post.liked_by_me ? "text-[#0a66c2] font-bold" : "text-black/65"
                       }`}
                     >
