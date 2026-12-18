@@ -144,6 +144,7 @@ class HybridRetriever:
         rrf_k: int = 60,
         candidate_pool: int = 20,
         weights: RerankWeights | None = None,
+        precomputed_matrix: np.ndarray | None = None,
     ) -> None:
         self.documents = documents
         self.embedder = embedder or get_embedder()
@@ -157,9 +158,12 @@ class HybridRetriever:
         ]
         self._token_sets: list[set[str]] = [set(toks) for toks in self._tokenized]
         self._bm25 = BM25Okapi(self._tokenized) if documents else None
-        self._matrix: np.ndarray = self.embedder.embed_texts(
-            [f"{d.title} {d.subtitle} {d.text} {' '.join(d.skills)}" for d in documents]
-        )
+        if precomputed_matrix is not None and precomputed_matrix.shape[0] == len(documents):
+            self._matrix = precomputed_matrix.astype(np.float32, copy=False)
+        else:
+            self._matrix = self.embedder.embed_texts(
+                [f"{d.title} {d.subtitle} {d.text} {' '.join(d.skills)}" for d in documents]
+            )
 
     def search(
         self,

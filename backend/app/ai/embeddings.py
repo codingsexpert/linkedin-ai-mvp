@@ -335,7 +335,41 @@ def cosine_similarity(vec_a: np.ndarray, vec_b: np.ndarray) -> float:
     return float(np.dot(vec_a, vec_b) / denom)
 
 
+class FastEmbedNeuralProvider:
+    """Optional real neural bi-encoder provider via ``fastembed`` (BAAI/bge-small-en-v1.5)."""
+
+    def __init__(self, model_name: str = "BAAI/bge-small-en-v1.5") -> None:
+        from fastembed import TextEmbedding  # type: ignore[import-not-found]
+
+        self._model = TextEmbedding(model_name=model_name)
+        self.dim = 384
+
+    def embed_texts(self, texts: list[str]) -> np.ndarray:
+        if not texts:
+            return np.zeros((0, self.dim), dtype=np.float32)
+        vectors = np.vstack([np.asarray(v, dtype=np.float32) for v in self._model.embed(texts)])
+        norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+        norms = np.where(norms > 1e-8, norms, 1.0)
+        return (vectors / norms).astype(np.float32)
+
+    def embed_query(self, query: str) -> np.ndarray:
+        return self.embed_texts([query])[0]
+
+
+def get_embedder() -> EmbeddingProvider:
+    """Return cached singleton embedding provider based on ``EMBEDDING_PROVIDER``."""
+    return _get_cached_embedder()
+
+
 @lru_cache
-def get_embedder() -> LocalHybridEmbedder:
-    """Return cached singleton embedding provider."""
+def _get_cached_embedder() -> EmbeddingProvider:
+    from app.config import get_settings
+
+    settings = get_settings()
+    if settings.embedding_provider.lower() == "neural":
+        try:
+            return FastEmbedNeuralProvider()
+        except Exception:
+            # Graceful zero-crash fallback when optional neural extra is not installed.
+            return LocalHybridEmbedder(dim=384)
     return LocalHybridEmbedder(dim=384)
