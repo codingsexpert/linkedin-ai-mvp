@@ -40,8 +40,16 @@ class Settings(BaseSettings):
 
     semantic_cache_enabled: bool = True
     semantic_cache_threshold: float = 0.88
+    semantic_cache_backend: str = "memory"  # "memory" | "sqlite"
     enable_guardrails: bool = True
     max_agent_retries: int = 2
+
+    # Production hardening (Zero-friction defaults for local demo review)
+    auth_secret_key: str = "linkai-dev-secret-change-in-production"
+    require_auth: bool = False
+    rate_limit_per_minute: int = 120
+    circuit_breaker_failure_threshold: int = 3
+    circuit_breaker_recovery_seconds: float = 30.0
 
     seed_on_startup: bool = True
 

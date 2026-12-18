@@ -11,6 +11,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -153,6 +154,7 @@ class AITrace(Base):
     __tablename__ = "ai_traces"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: _new_id("tr"))
+    request_id: Mapped[str] = mapped_column(String(64), default="", nullable=False, index=True)
     endpoint: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     model_tier: Mapped[str] = mapped_column(String(32), default="demo", nullable=False)
     model_name: Mapped[str] = mapped_column(
@@ -182,4 +184,36 @@ class AIFeedback(Base):
     )
     rating: Mapped[int] = mapped_column(Integer, nullable=False)  # 1 (up) or -1 (down)
     note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class DocumentEmbedding(Base):
+    """Persisted normalized float32 embedding vectors keyed by content SHA-256 hash."""
+
+    __tablename__ = "document_embeddings"
+    __table_args__ = (UniqueConstraint("entity_type", "doc_id", name="uq_embedding_entity_doc"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: _new_id("emb"))
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    doc_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(64), default="local", nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding_dim: Mapped[int] = mapped_column(Integer, nullable=False)
+    vector_bytes: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class SemanticCacheEntry(Base):
+    """Optional restart-safe persistent semantic cache record stored in SQL."""
+
+    __tablename__ = "semantic_cache_entries"
+
+    cache_key: Mapped[str] = mapped_column(String(512), primary_key=True)
+    scope: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    model_tier: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    query: Mapped[str] = mapped_column(Text, nullable=False)
+    vector_bytes: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    value_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    latency_saved_ms: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    cost_saved_usd: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
