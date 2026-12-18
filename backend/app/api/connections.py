@@ -1,4 +1,4 @@
-"""Connection graph endpoints including mutuals and BFS warm-intro pathfinding."""
+"""Connection graph endpoints with real pending -> accept/ignore lifecycle & BFS pathfinding."""
 
 from collections import defaultdict, deque
 
@@ -10,7 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.database import get_db
 from app.db.models import Connection, User
 from app.db.seed import canonical_pair
-from app.schemas.core import ConnectionCreate, ConnectionRead, UserSummary, WarmIntroPathResponse
+from app.schemas.core import (
+    ConnectionCreate,
+    ConnectionRead,
+    ConnectionStatusResponse,
+    PendingInvitationRead,
+    UserSummary,
+    WarmIntroPathResponse,
+)
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
 
@@ -29,12 +36,79 @@ async def _load_adjacency(db: AsyncSession) -> dict[str, set[str]]:
 @router.get("", response_model=list[ConnectionRead])
 async def list_connections(
     user_id: str | None = Query(default=None),
+    status_filter: str | None = Query(default=None, alias="status"),
     db: AsyncSession = Depends(get_db),
 ) -> list[Connection]:
     stmt = select(Connection).order_by(Connection.created_at.desc())
     if user_id:
         stmt = stmt.where(or_(Connection.user_a_id == user_id, Connection.user_b_id == user_id))
+    if status_filter:
+        stmt = stmt.where(Connection.status == status_filter)
     return list((await db.scalars(stmt)).all())
+
+
+@router.get("/invitations", response_model=list[PendingInvitationRead])
+async def list_incoming_invitations(
+    user_id: str = Query(..., min_length=1),
+    db: AsyncSession = Depends(get_db),
+) -> list[PendingInvitationRead]:
+    """Return pending incoming connection requests where ``user_id`` is the recipient."""
+    stmt = (
+        select(Connection)
+        .where(
+            Connection.status == "pending",
+            or_(Connection.user_a_id == user_id, Connection.user_b_id == user_id),
+            Connection.requester_id != user_id,
+        )
+        .order_by(Connection.created_at.desc())
+    )
+    pending_edges = list((await db.scalars(stmt)).all())
+    if not pending_edges:
+        return []
+    sender_ids = [
+        e.requester_id or (e.user_b_id if e.user_a_id == user_id else e.user_a_id)
+        for e in pending_edges
+    ]
+    users = list((await db.scalars(select(User).where(User.id.in_(sender_ids)))).all())
+    by_id = {u.id: u for u in users}
+
+    result: list[PendingInvitationRead] = []
+    for edge in pending_edges:
+        sid = edge.requester_id or (edge.user_b_id if edge.user_a_id == user_id else edge.user_a_id)
+        sender = by_id.get(sid)
+        if not sender:
+            continue
+        result.append(
+            PendingInvitationRead(
+                connection_id=edge.id,
+                requester_id=sid,
+                context=edge.context,
+                created_at=edge.created_at,
+                sender=UserSummary.model_validate(sender),
+            )
+        )
+    return result
+
+
+@router.get("/status", response_model=ConnectionStatusResponse)
+async def get_connection_status(
+    source_id: str = Query(...),
+    target_id: str = Query(...),
+    db: AsyncSession = Depends(get_db),
+) -> ConnectionStatusResponse:
+    if source_id == target_id:
+        return ConnectionStatusResponse(status="self")
+    a, b = canonical_pair(source_id, target_id)
+    edge = await db.scalar(
+        select(Connection).where(Connection.user_a_id == a, Connection.user_b_id == b)
+    )
+    if not edge:
+        return ConnectionStatusResponse(status="none")
+    if edge.status == "accepted":
+        return ConnectionStatusResponse(status="accepted", connection_id=edge.id)
+    if edge.requester_id == source_id:
+        return ConnectionStatusResponse(status="pending_outgoing", connection_id=edge.id)
+    return ConnectionStatusResponse(status="pending_incoming", connection_id=edge.id)
 
 
 @router.post("", response_model=ConnectionRead, status_code=status.HTTP_201_CREATED)
@@ -42,6 +116,7 @@ async def create_connection(
     payload: ConnectionCreate,
     db: AsyncSession = Depends(get_db),
 ) -> Connection:
+    """Create a real PENDING connection request (never auto-accepted)."""
     if payload.user_a_id == payload.user_b_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -52,8 +127,15 @@ async def create_connection(
     if not user_a or not user_b:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
+    requester = payload.requester_id or payload.user_a_id
     a, b = canonical_pair(payload.user_a_id, payload.user_b_id)
-    conn = Connection(user_a_id=a, user_b_id=b, status="accepted", context=payload.context.strip())
+    conn = Connection(
+        user_a_id=a,
+        user_b_id=b,
+        status="pending",
+        requester_id=requester,
+        context=payload.context.strip(),
+    )
     db.add(conn)
     try:
         await db.commit()
@@ -61,10 +143,37 @@ async def create_connection(
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Connection already exists",
+            detail="Connection or pending request already exists",
         ) from exc
     await db.refresh(conn)
     return conn
+
+
+@router.post("/{connection_id}/accept", response_model=ConnectionRead)
+async def accept_connection(
+    connection_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> Connection:
+    conn = await db.get(Connection, connection_id)
+    if not conn:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found")
+    conn.status = "accepted"
+    await db.commit()
+    await db.refresh(conn)
+    return conn
+
+
+@router.post("/{connection_id}/ignore", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def ignore_or_remove_connection(
+    connection_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    conn = await db.get(Connection, connection_id)
+    if not conn:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found")
+    await db.delete(conn)
+    await db.commit()
 
 
 @router.get("/path", response_model=WarmIntroPathResponse)

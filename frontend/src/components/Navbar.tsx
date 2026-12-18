@@ -41,7 +41,7 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
 export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { personaId, personaLabel, personaRole, switchPersona } = usePersona();
+  const { personaId, personaLabel, personaRole, switchPersona, logout } = usePersona();
   const [searchText, setSearchText] = useState("");
   const [suggestions, setSuggestions] = useState<SearchSuggestionItem[]>([]);
   const [suggestOpen, setSuggestOpen] = useState(false);
@@ -402,6 +402,18 @@ export function Navbar() {
                   >
                     Hybrid Search & RAG
                   </Link>
+                  <div className="pt-2 mt-2 border-t border-[#dfdedb]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        logout();
+                      }}
+                      className="w-full text-left text-[#be123c] font-semibold hover:underline"
+                    >
+                      Sign out / Switch account
+                    </button>
+                  </div>
                 </div>
               </div>
             )}

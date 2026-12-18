@@ -13,6 +13,7 @@ from app.api import (
     extraction,
     health,
     jobs,
+    messages,
     observability,
     posts,
     rag,
@@ -62,6 +63,7 @@ def create_app() -> FastAPI:
     app.include_router(comments.router)
     app.include_router(jobs.router)
     app.include_router(connections.router)
+    app.include_router(messages.router)
     app.include_router(search.router)
     app.include_router(observability.router)
     app.include_router(rag.router)

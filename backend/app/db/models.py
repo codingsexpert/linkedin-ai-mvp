@@ -51,6 +51,8 @@ class User(Base):
     projects: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     github_url: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     verified_builder: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    email: Mapped[str] = mapped_column(String(160), default="", nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     posts: Mapped[list["Post"]] = relationship(
@@ -74,7 +76,8 @@ class Connection(Base):
     user_b_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    status: Mapped[str] = mapped_column(String(32), default="accepted", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
+    requester_id: Mapped[str] = mapped_column(String(64), default="", nullable=False, index=True)
     context: Mapped[str] = mapped_column(String(240), default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
@@ -101,6 +104,25 @@ class Post(Base):
     author: Mapped[User] = relationship(back_populates="posts")
     comments: Mapped[list["Comment"]] = relationship(
         back_populates="post", cascade="all, delete-orphan"
+    )
+
+
+class DirectMessage(Base):
+    """Persisted human-to-human direct message (no auto-generated AI replies)."""
+
+    __tablename__ = "direct_messages"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: _new_id("dm"))
+    sender_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    recipient_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, index=True
     )
 
 

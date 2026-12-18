@@ -11,6 +11,7 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   FileText,
   Globe,
@@ -61,7 +62,9 @@ export default function ProfilePage() {
   const [connectionsCount, setConnectionsCount] = useState(0);
   const [mutuals, setMutuals] = useState<User[]>([]);
   const [introPath, setIntroPath] = useState<WarmIntroPath | null>(null);
-  const [myConnectedIds, setMyConnectedIds] = useState<Set<string>>(new Set());
+  const [myAcceptedIds, setMyAcceptedIds] = useState<Set<string>>(new Set());
+  const [myOutgoingPending, setMyOutgoingPending] = useState<Record<string, string>>({});
+  const [myIncomingPending, setMyIncomingPending] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -110,7 +113,7 @@ export default function ProfilePage() {
         api.getUser(userId),
         api.getUsers(),
         api.getPosts(undefined, personaId, userId),
-        api.getConnections(userId),
+        api.getConnections(userId, "accepted"),
         api.getConnections(personaId),
       ]);
       setUser(u);
@@ -123,12 +126,24 @@ export default function ProfilePage() {
       setEditCompany(u.company);
       setEditSkills(u.skills.join(", "));
 
-      const connected = new Set<string>();
+      const accepted = new Set<string>();
+      const outgoing: Record<string, string> = {};
+      const incoming: Record<string, string> = {};
       for (const edge of myConns) {
-        if (edge.user_a_id === personaId) connected.add(edge.user_b_id);
-        if (edge.user_b_id === personaId) connected.add(edge.user_a_id);
+        const otherId = edge.user_a_id === personaId ? edge.user_b_id : edge.user_a_id;
+        if (edge.status === "accepted") {
+          accepted.add(otherId);
+        } else if (edge.status === "pending") {
+          if (edge.requester_id === personaId) {
+            outgoing[otherId] = edge.id;
+          } else {
+            incoming[otherId] = edge.id;
+          }
+        }
       }
-      setMyConnectedIds(connected);
+      setMyAcceptedIds(accepted);
+      setMyOutgoingPending(outgoing);
+      setMyIncomingPending(incoming);
 
       if (personaId !== userId) {
         const [mList, path] = await Promise.all([
@@ -153,11 +168,57 @@ export default function ProfilePage() {
   }, [loadProfileData]);
 
   async function handleConnect(targetUserId: string) {
-    if (connectingId || targetUserId === personaId || myConnectedIds.has(targetUserId)) return;
+    if (
+      connectingId ||
+      targetUserId === personaId ||
+      myAcceptedIds.has(targetUserId) ||
+      myOutgoingPending[targetUserId] ||
+      myIncomingPending[targetUserId]
+    ) {
+      return;
+    }
     setConnectingId(targetUserId);
     try {
-      await api.createConnection(personaId, targetUserId, "Connected from profile page");
-      setMyConnectedIds((prev) => new Set(prev).add(targetUserId));
+      const created = await api.createConnection(
+        personaId,
+        targetUserId,
+        "Connection request sent from profile page"
+      );
+      if (created.status === "accepted") {
+        setMyAcceptedIds((prev) => new Set(prev).add(targetUserId));
+        if (targetUserId === userId) {
+          setConnectionsCount((c) => c + 1);
+          setIntroPath({
+            source_id: personaId,
+            target_id: targetUserId,
+            connected: true,
+            hops: 1,
+            path: [],
+          });
+        }
+        showToast("Connected!");
+      } else {
+        setMyOutgoingPending((prev) => ({ ...prev, [targetUserId]: created.id }));
+        showToast("Invitation sent (Pending approval)");
+      }
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setConnectingId(null);
+    }
+  }
+
+  async function handleAccept(targetUserId: string, connectionId: string) {
+    if (connectingId) return;
+    setConnectingId(targetUserId);
+    try {
+      await api.acceptConnection(connectionId);
+      setMyIncomingPending((prev) => {
+        const next = { ...prev };
+        delete next[targetUserId];
+        return next;
+      });
+      setMyAcceptedIds((prev) => new Set(prev).add(targetUserId));
       if (targetUserId === userId) {
         setConnectionsCount((c) => c + 1);
         setIntroPath({
@@ -168,7 +229,34 @@ export default function ProfilePage() {
           path: [],
         });
       }
-      showToast("Connection added!");
+      showToast("Invitation accepted — now connected!");
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setConnectingId(null);
+    }
+  }
+
+  async function handleIgnore(targetUserId: string, connectionId: string, isWithdraw = false) {
+    if (connectingId) return;
+    setConnectingId(targetUserId);
+    try {
+      await api.ignoreConnection(connectionId);
+      if (isWithdraw) {
+        setMyOutgoingPending((prev) => {
+          const next = { ...prev };
+          delete next[targetUserId];
+          return next;
+        });
+        showToast("Invitation withdrawn");
+      } else {
+        setMyIncomingPending((prev) => {
+          const next = { ...prev };
+          delete next[targetUserId];
+          return next;
+        });
+        showToast("Invitation ignored");
+      }
     } catch (err) {
       showToast((err as Error).message);
     } finally {
@@ -296,7 +384,9 @@ export default function ProfilePage() {
   }
 
   const firstName = user.name.split(" ")[0];
-  const isConnected = myConnectedIds.has(user.id);
+  const isConnected = myAcceptedIds.has(user.id);
+  const outgoingConnId = myOutgoingPending[user.id];
+  const incomingConnId = myIncomingPending[user.id];
   const degreeLabel = isSelf
     ? "You"
     : isConnected
@@ -491,27 +581,56 @@ export default function ProfilePage() {
                     >
                       <Send className="h-3.5 w-3.5" /> Message
                     </Link>
-                    <button
-                      type="button"
-                      onClick={() => void handleConnect(user.id)}
-                      disabled={isConnected || connectingId === user.id}
-                      className={`px-4 py-1.5 rounded-full text-[14px] font-semibold inline-flex items-center gap-1.5 border ${
-                        isConnected
-                          ? "border-black/25 bg-[#f4f2ee] text-black/65"
-                          : "border-[#0a66c2] text-[#0a66c2] hover:bg-[#edf3f8]"
-                      }`}
-                    >
-                      {isConnected ? (
-                        <>
-                          <Check className="h-4 w-4" /> Connected
-                        </>
-                      ) : (
-                        <>
-                          <UserPlus className="h-4 w-4" />
-                          {connectingId === user.id ? "Connecting..." : "Connect"}
-                        </>
-                      )}
-                    </button>
+                    {isConnected ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="px-4 py-1.5 rounded-full text-[14px] font-semibold inline-flex items-center gap-1.5 border border-black/25 bg-[#f4f2ee] text-black/65"
+                      >
+                        <Check className="h-4 w-4" /> Connected
+                      </button>
+                    ) : incomingConnId ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleAccept(user.id, incomingConnId)}
+                          disabled={connectingId === user.id}
+                          className="px-4 py-1.5 rounded-full text-[14px] font-semibold inline-flex items-center gap-1.5 border border-[#0a66c2] bg-[#0a66c2] text-white hover:bg-[#004182]"
+                        >
+                          <Check className="h-4 w-4" />
+                          {connectingId === user.id ? "Accepting..." : "Accept"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleIgnore(user.id, incomingConnId, false)}
+                          disabled={connectingId === user.id}
+                          className="px-4 py-1.5 rounded-full text-[14px] font-semibold inline-flex items-center gap-1.5 border border-black/40 text-black/70 hover:bg-[#f4f2ee]"
+                        >
+                          Ignore
+                        </button>
+                      </>
+                    ) : outgoingConnId ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleIgnore(user.id, outgoingConnId, true)}
+                        disabled={connectingId === user.id}
+                        title="Click to withdraw pending invitation"
+                        className="px-4 py-1.5 rounded-full text-[14px] font-semibold inline-flex items-center gap-1.5 border border-black/35 bg-[#f4f2ee] text-black/70 hover:bg-[#e8e6e1]"
+                      >
+                        <Clock className="h-4 w-4" />
+                        {connectingId === user.id ? "Withdrawing..." : "Pending"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleConnect(user.id)}
+                        disabled={connectingId === user.id}
+                        className="px-4 py-1.5 rounded-full text-[14px] font-semibold inline-flex items-center gap-1.5 border border-[#0a66c2] text-[#0a66c2] hover:bg-[#edf3f8]"
+                      >
+                        <UserPlus className="h-4 w-4" />
+                        {connectingId === user.id ? "Sending..." : "Connect"}
+                      </button>
+                    )}
                     <div className="relative">
                       <button
                         type="button"
@@ -931,7 +1050,9 @@ export default function ProfilePage() {
             <h3 className="text-[15px] font-semibold text-black/90">More profiles for you</h3>
             <div className="divide-y divide-[#dfdedb]">
               {moreProfiles.map((other) => {
-                const otherConnected = myConnectedIds.has(other.id);
+                const otherAccepted = myAcceptedIds.has(other.id);
+                const otherOutgoing = myOutgoingPending[other.id];
+                const otherIncoming = myIncomingPending[other.id];
                 return (
                   <div key={other.id} className="py-3 first:pt-0 last:pb-0 flex gap-2.5">
                     <Link href={`/profile/${other.id}`} className="shrink-0">
@@ -950,26 +1071,43 @@ export default function ProfilePage() {
                       <p className="text-[12px] text-black/60 line-clamp-2 leading-snug">
                         {other.headline}
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => void handleConnect(other.id)}
-                        disabled={otherConnected || connectingId === other.id}
-                        className={`mt-1 px-3.5 py-1 rounded-full text-[12px] font-semibold inline-flex items-center gap-1 border ${
-                          otherConnected
-                            ? "border-black/25 text-black/60 bg-[#f4f2ee]"
-                            : "border-black/55 text-black/75 hover:bg-[#f4f2ee]"
-                        }`}
-                      >
-                        {otherConnected ? (
-                          <>
-                            <Check className="h-3.5 w-3.5" /> Connected
-                          </>
-                        ) : (
-                          <>
-                            <UserPlus className="h-3.5 w-3.5" /> Connect
-                          </>
-                        )}
-                      </button>
+                      {otherAccepted ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="mt-1 px-3.5 py-1 rounded-full text-[12px] font-semibold inline-flex items-center gap-1 border border-black/25 text-black/60 bg-[#f4f2ee]"
+                        >
+                          <Check className="h-3.5 w-3.5" /> Connected
+                        </button>
+                      ) : otherIncoming ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleAccept(other.id, otherIncoming)}
+                          disabled={connectingId === other.id}
+                          className="mt-1 px-3.5 py-1 rounded-full text-[12px] font-semibold inline-flex items-center gap-1 border border-[#0a66c2] bg-[#0a66c2] text-white hover:bg-[#004182]"
+                        >
+                          <Check className="h-3.5 w-3.5" /> Accept
+                        </button>
+                      ) : otherOutgoing ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleIgnore(other.id, otherOutgoing, true)}
+                          disabled={connectingId === other.id}
+                          title="Click to withdraw invitation"
+                          className="mt-1 px-3.5 py-1 rounded-full text-[12px] font-semibold inline-flex items-center gap-1 border border-black/30 text-black/65 bg-[#f4f2ee] hover:bg-[#e8e6e1]"
+                        >
+                          <Clock className="h-3.5 w-3.5" /> Pending
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleConnect(other.id)}
+                          disabled={connectingId === other.id}
+                          className="mt-1 px-3.5 py-1 rounded-full text-[12px] font-semibold inline-flex items-center gap-1 border border-black/55 text-black/75 hover:bg-[#f4f2ee]"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" /> Connect
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

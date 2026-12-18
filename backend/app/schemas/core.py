@@ -148,6 +148,7 @@ class JobRead(BaseModel):
 class ConnectionCreate(BaseModel):
     user_a_id: str
     user_b_id: str
+    requester_id: str | None = None
     context: str = Field(default="", max_length=240)
 
 
@@ -158,7 +159,38 @@ class ConnectionRead(BaseModel):
     user_a_id: str
     user_b_id: str
     status: str
+    requester_id: str = ""
     context: str
+    created_at: datetime
+
+
+class PendingInvitationRead(BaseModel):
+    connection_id: str
+    requester_id: str
+    context: str
+    created_at: datetime
+    sender: UserSummary
+
+
+class ConnectionStatusResponse(BaseModel):
+    status: Literal["self", "accepted", "pending_outgoing", "pending_incoming", "none"]
+    connection_id: str | None = None
+
+
+class DirectMessageCreate(BaseModel):
+    sender_id: str
+    recipient_id: str
+    content: str = Field(..., min_length=1, max_length=4000)
+
+
+class DirectMessageRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    sender_id: str
+    recipient_id: str
+    content: str
+    is_read: bool
     created_at: datetime
 
 

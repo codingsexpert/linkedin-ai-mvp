@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
   Building2,
   CalendarDays,
+  Check,
   CheckCircle2,
   Newspaper,
   Route,
@@ -16,33 +17,27 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import type { RecruiterSearchResponse, User, WarmIntroPath } from "@/lib/types";
+import type { RecruiterSearchResponse, User, UserSummary, WarmIntroPath } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { usePersona } from "@/components/PersonaContext";
 
-const INITIAL_INVITES = [
-  {
-    id: "inv-1",
-    name: "VectorFlow AI Lab",
-    text: "is inviting you to follow their Applied AI Engineering page",
-    sub: "Recently engaged with a RAG evaluation post",
-  },
-  {
-    id: "inv-2",
-    name: "The Eval Edge",
-    text: "invited you to subscribe to their monthly LLM Systems newsletter",
-    sub: "Newsletter · Monthly · Recall@5 & Guardrails",
-  },
-];
+interface IncomingInvite {
+  connection_id: string;
+  requester_id: string;
+  context: string;
+  created_at: string;
+  sender: UserSummary;
+}
 
 export default function NetworkPage() {
   const { personaId, personaLabel } = usePersona();
   const [users, setUsers] = useState<User[]>([]);
+  const [invites, setInvites] = useState<IncomingInvite[]>([]);
+  const [connStatusMap, setConnStatusMap] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"grow" | "catch-up">("grow");
-  const [invites, setInvites] = useState(INITIAL_INVITES);
-  const [connectedIds, setConnectedIds] = useState<Record<string, boolean>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [dismissedIds, setDismissedIds] = useState<Record<string, boolean>>({});
 
   // NL recruiter search
@@ -57,23 +52,83 @@ export default function NetworkPage() {
   const [pathRes, setPathRes] = useState<WarmIntroPath | null>(null);
   const [findingPath, setFindingPath] = useState(false);
 
+  const loadNetwork = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const [list, pendingInvites, myConns] = await Promise.all([
+        api.getUsers(),
+        api.getInvitations(personaId),
+        api.getConnections(personaId),
+      ]);
+      setUsers(list);
+      setInvites(pendingInvites);
+
+      const map: Record<string, string> = {};
+      for (const edge of myConns) {
+        const other = edge.user_a_id === personaId ? edge.user_b_id : edge.user_a_id;
+        if (edge.status === "accepted") {
+          map[other] = "accepted";
+        } else if (edge.requester_id === personaId) {
+          map[other] = "pending_outgoing";
+        } else {
+          map[other] = "pending_incoming";
+        }
+      }
+      setConnStatusMap(map);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [personaId]);
+
   useEffect(() => {
-    let mounted = true;
-    api
-      .getUsers()
-      .then((list) => {
-        if (mounted) setUsers(list);
-      })
-      .catch((err: Error) => {
-        if (mounted) setError(err.message);
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
+    void loadNetwork();
+  }, [loadNetwork]);
+
+  async function handleConnect(otherUserId: string) {
+    if (busyId || connStatusMap[otherUserId]) return;
+    setBusyId(otherUserId);
+    try {
+      await api.createConnection(personaId, otherUserId, `Connection request from ${personaLabel}`);
+      setConnStatusMap((prev) => ({ ...prev, [otherUserId]: "pending_outgoing" }));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleAccept(connectionId: string, senderId: string) {
+    setBusyId(connectionId);
+    try {
+      await api.acceptConnection(connectionId);
+      setInvites((prev) => prev.filter((x) => x.connection_id !== connectionId));
+      setConnStatusMap((prev) => ({ ...prev, [senderId]: "accepted" }));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleIgnore(connectionId: string, senderId: string) {
+    setBusyId(connectionId);
+    try {
+      await api.ignoreConnection(connectionId);
+      setInvites((prev) => prev.filter((x) => x.connection_id !== connectionId));
+      setConnStatusMap((prev) => {
+        const next = { ...prev };
+        delete next[senderId];
+        return next;
       });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function runRecruiterSearch() {
     if (!nlQuery.trim()) return;
@@ -102,11 +157,12 @@ export default function NetworkPage() {
     }
   }
 
+  const acceptedCount = Object.values(connStatusMap).filter((s) => s === "accepted").length;
   const pymlUsers = users.filter((u) => u.id !== personaId && !dismissedIds[u.id]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)] gap-6 items-start">
-      {/* Left rail: Manage my network (exact Screenshot #2) */}
+      {/* Left rail */}
       <aside className="space-y-3">
         <div className="card overflow-hidden">
           <div className="px-4 py-3 border-b border-[#dfdedb]">
@@ -114,48 +170,30 @@ export default function NetworkPage() {
           </div>
           <ul className="py-1.5 text-[14px] text-black/70">
             {[
-              { label: "Connections", count: users.length * 178, Icon: Users },
-              { label: "Following & followers", count: 42, Icon: UserPlus },
-              { label: "Groups", count: 3, Icon: Users },
+              { label: "Connections", count: acceptedCount, Icon: Users },
+              { label: "Pending invitations", count: invites.length, Icon: UserPlus },
+              { label: "Groups", count: 2, Icon: Users },
               { label: "Events", count: 2, Icon: CalendarDays },
-              { label: "Pages", count: 18, Icon: Building2 },
+              { label: "Companies", count: 5, Icon: Building2 },
               { label: "Newsletters", count: 3, Icon: Newspaper },
             ].map(({ label, count, Icon }) => (
               <li
                 key={label}
-                className="px-4 py-2.5 flex items-center justify-between hover:bg-[#f4f2ee] cursor-pointer"
+                className="px-4 py-2.5 flex items-center justify-between hover:bg-[#f4f2ee]"
               >
                 <span className="flex items-center gap-3 font-medium">
                   <Icon className="h-5 w-5 text-black/55" />
                   {label}
                 </span>
-                <span className="text-[13px] text-black/55">{count.toLocaleString()}</span>
+                <span className="text-[13px] font-semibold text-black/60">{count}</span>
               </li>
             ))}
           </ul>
         </div>
-
-        <footer className="px-4 py-2 text-center text-[11px] text-black/55 space-y-1.5">
-          <div className="flex flex-wrap justify-center gap-x-3 gap-y-1">
-            <Link href="/ai-console" className="hover:underline">
-              Telemetry
-            </Link>
-            <Link href="/search" className="hover:underline">
-              RAG Engine
-            </Link>
-            <Link href="/copilot" className="hover:underline">
-              Copilot
-            </Link>
-          </div>
-          <p className="font-medium text-black/75">
-            <span className="text-[#0a66c2] font-bold">LinkAI</span> © 2026
-          </p>
-        </footer>
       </aside>
 
       {/* Main Column */}
       <section className="space-y-3 min-w-0">
-        {/* Grow | Catch up tab card */}
         <div className="card flex items-center px-3 h-[48px] gap-2">
           {[
             { key: "grow" as const, label: "Grow" },
@@ -176,47 +214,62 @@ export default function NetworkPage() {
           ))}
         </div>
 
-        {/* Invitations Card */}
-        {invites.length > 0 && (
-          <div className="card overflow-hidden">
-            <div className="px-4 py-3 border-b border-[#dfdedb] flex items-center justify-between">
-              <h2 className="text-[15px] font-semibold text-black/90">
-                Invitations ({invites.length})
-              </h2>
-              <button
-                type="button"
-                onClick={() => setInvites([])}
-                className="text-[13px] font-semibold text-black/60 hover:text-black"
-              >
-                Clear all
-              </button>
-            </div>
+        {/* Real Pending Invitations Card */}
+        <div className="card overflow-hidden">
+          <div className="px-4 py-3 border-b border-[#dfdedb] flex items-center justify-between">
+            <h2 className="text-[15px] font-semibold text-black/90">
+              Invitations ({invites.length})
+            </h2>
+            <button
+              type="button"
+              onClick={() => void loadNetwork()}
+              className="text-[12px] font-semibold text-[#0a66c2] hover:underline"
+            >
+              Refresh
+            </button>
+          </div>
+          {invites.length === 0 ? (
+            <p className="px-4 py-4 text-[13px] text-black/55">
+              No pending invitations for {personaLabel}. When another account sends you a
+              connection request, it appears here for you to Accept or Ignore.
+            </p>
+          ) : (
             <div className="divide-y divide-[#dfdedb]">
               {invites.map((inv) => (
                 <div
-                  key={inv.id}
+                  key={inv.connection_id}
                   className="px-4 py-3 flex items-center justify-between gap-3 flex-wrap"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <Avatar name={inv.name} size="md" />
+                    <Link href={`/profile/${inv.sender.id}`}>
+                      <Avatar name={inv.sender.name} size="md" />
+                    </Link>
                     <div className="min-w-0 text-[13px]">
-                      <p className="text-black/85">
-                        <strong className="text-black/95">{inv.name}</strong> {inv.text}
-                      </p>
-                      <p className="text-[12px] text-black/55">{inv.sub}</p>
+                      <Link
+                        href={`/profile/${inv.sender.id}`}
+                        className="font-semibold text-black/95 hover:text-[#0a66c2] hover:underline"
+                      >
+                        {inv.sender.name}
+                      </Link>
+                      <p className="text-[12px] text-black/60 truncate">{inv.sender.headline}</p>
+                      {inv.context && (
+                        <p className="text-[11px] text-black/50 mt-0.5">{inv.context}</p>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setInvites((prev) => prev.filter((x) => x.id !== inv.id))}
+                      disabled={busyId === inv.connection_id}
+                      onClick={() => void handleIgnore(inv.connection_id, inv.sender.id)}
                       className="px-3 py-1 text-[13px] font-semibold text-black/60 hover:bg-[#f4f2ee] rounded-full"
                     >
                       Ignore
                     </button>
                     <button
                       type="button"
-                      onClick={() => setInvites((prev) => prev.filter((x) => x.id !== inv.id))}
+                      disabled={busyId === inv.connection_id}
+                      onClick={() => void handleAccept(inv.connection_id, inv.sender.id)}
                       className="btn-secondary px-4 py-1 text-[13px]"
                     >
                       Accept
@@ -225,8 +278,8 @@ export default function NetworkPage() {
                 </div>
               ))}
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* AI Recruiter Search + Warm Intro Pathfinder Strip */}
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
@@ -330,7 +383,7 @@ export default function NetworkPage() {
                     </div>
                   </>
                 ) : (
-                  <p className="text-[12px] text-[#be123c]">No path found.</p>
+                  <p className="text-[12px] text-[#be123c]">No accepted path yet.</p>
                 )}
               </div>
             )}
@@ -343,11 +396,11 @@ export default function NetworkPage() {
           </div>
         )}
 
-        {/* People you may know — 4-column LinkedIn card grid (exact Screenshot #2!) */}
+        {/* People you may know — real Pending vs Connected state! */}
         <div className="card p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-[15px] font-semibold text-black/90">
-              People you may know in AI Engineering
+              People you may know
             </h2>
             <span className="text-[12px] font-semibold text-black/55">
               {pymlUsers.length} profiles
@@ -359,7 +412,7 @@ export default function NetworkPage() {
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {pymlUsers.map((u) => {
-                const isConnected = !!connectedIds[u.id];
+                const st = connStatusMap[u.id] || "none";
                 return (
                   <article
                     key={u.id}
@@ -393,26 +446,45 @@ export default function NetworkPage() {
                           {u.headline}
                         </p>
                         <p className="text-[11px] text-black/50 mt-2 truncate max-w-full">
-                          {u.location} · {u.skills.slice(0, 2).join(", ")}
+                          {u.location}
                         </p>
                       </div>
                     </div>
 
                     <div className="px-3 pb-3">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConnectedIds((prev) => ({ ...prev, [u.id]: !prev[u.id] }))
-                        }
-                        className={`w-full py-1 rounded-full text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 border transition-colors ${
-                          isConnected
-                            ? "border-black/30 text-black/65 bg-[#f4f2ee]"
-                            : "border-[#0a66c2] text-[#0a66c2] hover:bg-[#edf3f8]"
-                        }`}
-                      >
-                        <UserPlus className="h-3.5 w-3.5" />
-                        {isConnected ? "Pending" : "Connect"}
-                      </button>
+                      {st === "accepted" ? (
+                        <Link
+                          href={`/messaging?userId=${u.id}`}
+                          className="w-full py-1 rounded-full text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 border border-[#057642] text-[#057642] hover:bg-[#dcfce7]/50"
+                        >
+                          <Check className="h-3.5 w-3.5" /> Message
+                        </Link>
+                      ) : st === "pending_outgoing" ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="w-full py-1 rounded-full text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 border border-black/25 text-black/60 bg-[#f4f2ee] cursor-not-allowed"
+                        >
+                          Pending
+                        </button>
+                      ) : st === "pending_incoming" ? (
+                        <Link
+                          href={`/profile/${u.id}`}
+                          className="w-full py-1 rounded-full text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 border border-[#0a66c2] bg-[#0a66c2] text-white"
+                        >
+                          Respond
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busyId === u.id}
+                          onClick={() => void handleConnect(u.id)}
+                          className="w-full py-1 rounded-full text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 border border-[#0a66c2] text-[#0a66c2] hover:bg-[#edf3f8]"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" />
+                          {busyId === u.id ? "Sending..." : "Connect"}
+                        </button>
+                      )}
                     </div>
                   </article>
                 );
