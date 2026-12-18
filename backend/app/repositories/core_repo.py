@@ -1,4 +1,4 @@
-"""Repository encapsulating post, comment, and user persistence queries."""
+"""Repository encapsulating post, comment, like, and user persistence queries."""
 
 from __future__ import annotations
 
@@ -6,11 +6,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.db.models import Comment, Post, User
+from app.db.models import Comment, Post, PostLike, User
 
 
 class PostRepository:
-    """Async SQLAlchemy repository for feed posts."""
+    """Async SQLAlchemy repository for feed posts and per-user likes."""
 
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -37,16 +37,41 @@ class PostRepository:
         )
         return {post_id: int(count) for post_id, count in rows.all()}
 
+    async def get_liked_post_ids(self, post_ids: list[str], user_id: str | None) -> set[str]:
+        if not post_ids or not user_id:
+            return set()
+        rows = await self.db.scalars(
+            select(PostLike.post_id).where(
+                PostLike.post_id.in_(post_ids),
+                PostLike.user_id == user_id,
+            )
+        )
+        return set(rows.all())
+
+    async def get_like(self, post_id: str, user_id: str) -> PostLike | None:
+        return await self.db.scalar(
+            select(PostLike).where(PostLike.post_id == post_id, PostLike.user_id == user_id)
+        )
+
+    async def toggle_like(self, post: Post, user_id: str) -> tuple[Post, bool]:
+        existing = await self.get_like(post.id, user_id)
+        if existing is not None:
+            await self.db.delete(existing)
+            post.likes_count = max(0, post.likes_count - 1)
+            liked = False
+        else:
+            self.db.add(PostLike(post_id=post.id, user_id=user_id))
+            post.likes_count += 1
+            liked = True
+        await self.db.commit()
+        await self.db.refresh(post)
+        return post, liked
+
     async def get_author(self, author_id: str) -> User | None:
         return await self.db.get(User, author_id)
 
     async def create(self, post: Post) -> Post:
         self.db.add(post)
-        await self.db.commit()
-        await self.db.refresh(post)
-        return post
-
-    async def save(self, post: Post) -> Post:
         await self.db.commit()
         await self.db.refresh(post)
         return post

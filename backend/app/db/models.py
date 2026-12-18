@@ -104,6 +104,22 @@ class Post(Base):
     )
 
 
+class PostLike(Base):
+    """Per-user unique like record enabling atomic one-like-per-user toggle semantics."""
+
+    __tablename__ = "post_likes"
+    __table_args__ = (UniqueConstraint("post_id", "user_id", name="uq_post_like_user"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: _new_id("lk"))
+    post_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("posts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
 class Comment(Base):
     """Comment belonging to a feed post."""
 

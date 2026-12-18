@@ -58,14 +58,23 @@ export const api = {
   getUsers: () => request<User[]>("/api/users"),
   getUser: (userId: string) => request<User>(`/api/users/${userId}`),
 
-  getPosts: (tag?: string) =>
-    request<Post[]>(tag ? `/api/posts?tag=${encodeURIComponent(tag)}` : "/api/posts"),
+  getPosts: (tag?: string, viewer_id?: string) => {
+    const sp = new URLSearchParams();
+    if (tag) sp.set("tag", tag);
+    if (viewer_id) sp.set("viewer_id", viewer_id);
+    const qs = sp.toString();
+    return request<Post[]>(qs ? `/api/posts?${qs}` : "/api/posts");
+  },
   createPost: (author_id: string, content: string, tags: string[] = []) =>
     request<Post>("/api/posts", {
       method: "POST",
       body: JSON.stringify({ author_id, content, tags }),
     }),
-  likePost: (postId: string) => request<Post>(`/api/posts/${postId}/like`, { method: "POST" }),
+  likePost: (postId: string, user_id?: string) =>
+    request<Post>(`/api/posts/${postId}/like`, {
+      method: "POST",
+      body: JSON.stringify({ user_id }),
+    }),
   getComments: (postId: string) => request<CommentItem[]>(`/api/posts/${postId}/comments`),
   createComment: (postId: string, author_id: string, content: string) =>
     request<CommentItem>(`/api/posts/${postId}/comments`, {

@@ -103,7 +103,11 @@ export default function FeedPage() {
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([api.getUser(personaId), api.getPosts(), api.getMetrics().catch(() => null)])
+    Promise.all([
+      api.getUser(personaId),
+      api.getPosts(undefined, personaId),
+      api.getMetrics().catch(() => null),
+    ])
       .then(([user, feed, m]) => {
         if (!mounted) return;
         setActiveUser(user);
@@ -153,7 +157,7 @@ export default function FeedPage() {
 
   async function handleLike(postId: string) {
     try {
-      const updated = await api.likePost(postId);
+      const updated = await api.likePost(postId, personaId);
       setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)));
     } catch (err) {
       setError((err as Error).message);
@@ -572,10 +576,15 @@ export default function FeedPage() {
                     <button
                       type="button"
                       onClick={() => void handleLike(post.id)}
-                      className="flex items-center justify-center gap-1.5 py-2.5 rounded-md hover:bg-[#f4f2ee]"
+                      className={`flex items-center justify-center gap-1.5 py-2.5 rounded-md hover:bg-[#edf3f8] transition-colors ${
+                        post.liked_by_me ? "text-[#0a66c2] font-bold" : "text-black/65"
+                      }`}
                     >
-                      <ThumbsUp className="h-4 w-4" />
-                      <span>Like</span>
+                      <ThumbsUp
+                        className="h-4 w-4"
+                        fill={post.liked_by_me ? "currentColor" : "none"}
+                      />
+                      <span>{post.liked_by_me ? "Liked" : "Like"}</span>
                     </button>
                     <button
                       type="button"

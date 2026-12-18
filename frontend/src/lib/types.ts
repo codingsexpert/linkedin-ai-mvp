@@ -53,6 +53,7 @@ export interface Post {
   created_at: string;
   author: UserSummary | null;
   comments_count: number;
+  liked_by_me?: boolean;
 }
 
 export interface CommentItem {

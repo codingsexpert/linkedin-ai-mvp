@@ -1,4 +1,4 @@
-"""Service layer for feed posts: moderation, auto-tagging, ownership & index sync."""
+"""Service layer for feed posts: moderation, auto-tagging, one-like-per-user & index sync."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from app.repositories.core_repo import PostRepository
 from app.schemas.core import PostCreate, PostRead, UserSummary
 
 
-def _serialize_post(post: Post, comments_count: int) -> PostRead:
+def _serialize_post(post: Post, comments_count: int, *, liked_by_me: bool = False) -> PostRead:
     return PostRead(
         id=post.id,
         author_id=post.author_id,
@@ -24,6 +24,7 @@ def _serialize_post(post: Post, comments_count: int) -> PostRead:
         created_at=post.created_at,
         author=UserSummary.model_validate(post.author) if post.author else None,
         comments_count=comments_count,
+        liked_by_me=liked_by_me,
     )
 
 
@@ -38,6 +39,7 @@ class PostService:
         *,
         author_id: str | None = None,
         tag: str | None = None,
+        viewer_id: str | None = None,
         limit: int = 30,
         offset: int = 0,
     ) -> list[PostRead]:
@@ -46,15 +48,21 @@ class PostService:
             normalized = tag.lower().lstrip("#")
             items = [p for p in items if any(t.lower().lstrip("#") == normalized for t in p.tags)]
         page = items[offset : offset + limit]
-        counts = await self.repo.get_comment_counts([p.id for p in page])
-        return [_serialize_post(post, counts.get(post.id, 0)) for post in page]
+        post_ids = [p.id for p in page]
+        counts = await self.repo.get_comment_counts(post_ids)
+        liked_ids = await self.repo.get_liked_post_ids(post_ids, viewer_id)
+        return [
+            _serialize_post(post, counts.get(post.id, 0), liked_by_me=(post.id in liked_ids))
+            for post in page
+        ]
 
-    async def get_post(self, post_id: str) -> PostRead | None:
+    async def get_post(self, post_id: str, *, viewer_id: str | None = None) -> PostRead | None:
         post = await self.repo.get_by_id(post_id)
         if not post:
             return None
         counts = await self.repo.get_comment_counts([post_id])
-        return _serialize_post(post, counts.get(post_id, 0))
+        liked_ids = await self.repo.get_liked_post_ids([post_id], viewer_id)
+        return _serialize_post(post, counts.get(post_id, 0), liked_by_me=(post_id in liked_ids))
 
     async def create_post(self, payload: PostCreate) -> PostRead:
         author = await self.repo.get_author(payload.author_id)
@@ -76,16 +84,18 @@ class PostService:
         created = await self.repo.create(post)
         created.author = author
         get_index_manager().mark_dirty()
-        return _serialize_post(created, 0)
+        return _serialize_post(created, 0, liked_by_me=False)
 
-    async def like_post(self, post_id: str) -> PostRead | None:
+    async def toggle_like(self, post_id: str, *, user_id: str) -> PostRead | None:
         post = await self.repo.get_by_id(post_id)
         if not post:
             return None
-        post.likes_count += 1
-        updated = await self.repo.save(post)
+        actor = await self.repo.get_author(user_id)
+        if not actor:
+            raise LookupError("User not found")
+        updated, liked = await self.repo.toggle_like(post, user_id)
         counts = await self.repo.get_comment_counts([post_id])
-        return _serialize_post(updated, counts.get(post_id, 0))
+        return _serialize_post(updated, counts.get(post_id, 0), liked_by_me=liked)
 
     async def delete_post(self, post_id: str, *, principal: Principal | None = None) -> bool:
         post = await self.repo.get_by_id(post_id, with_author=False)

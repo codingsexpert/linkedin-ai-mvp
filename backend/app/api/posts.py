@@ -1,12 +1,12 @@
 """Feed post REST routes delegating cleanly to PostService -> PostRepository."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import Principal, get_current_principal
 from app.db.database import get_db
 from app.repositories.core_repo import PostRepository
-from app.schemas.core import PostCreate, PostRead
+from app.schemas.core import LikeToggleRequest, PostCreate, PostRead
 from app.services.post_service import PostService
 
 router = APIRouter(prefix="/api/posts", tags=["posts"])
@@ -20,16 +20,31 @@ def _service(db: AsyncSession = Depends(get_db)) -> PostService:
 async def list_posts(
     author_id: str | None = Query(default=None),
     tag: str | None = Query(default=None),
+    viewer_id: str | None = Query(default=None),
     limit: int = Query(default=30, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    principal: Principal | None = Depends(get_current_principal),
     svc: PostService = Depends(_service),
 ) -> list[PostRead]:
-    return await svc.list_posts(author_id=author_id, tag=tag, limit=limit, offset=offset)
+    active_viewer = viewer_id or (principal.user_id if principal else None)
+    return await svc.list_posts(
+        author_id=author_id,
+        tag=tag,
+        viewer_id=active_viewer,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/{post_id}", response_model=PostRead)
-async def get_post(post_id: str, svc: PostService = Depends(_service)) -> PostRead:
-    post = await svc.get_post(post_id)
+async def get_post(
+    post_id: str,
+    viewer_id: str | None = Query(default=None),
+    principal: Principal | None = Depends(get_current_principal),
+    svc: PostService = Depends(_service),
+) -> PostRead:
+    active_viewer = viewer_id or (principal.user_id if principal else None)
+    post = await svc.get_post(post_id, viewer_id=active_viewer)
     if not post:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
     return post
@@ -47,8 +62,21 @@ async def create_post(
 
 
 @router.post("/{post_id}/like", response_model=PostRead)
-async def like_post(post_id: str, svc: PostService = Depends(_service)) -> PostRead:
-    post = await svc.like_post(post_id)
+async def like_post(
+    post_id: str,
+    payload: LikeToggleRequest | None = Body(default=None),
+    principal: Principal | None = Depends(get_current_principal),
+    svc: PostService = Depends(_service),
+) -> PostRead:
+    actor_id = (
+        principal.user_id
+        if principal is not None
+        else (payload.user_id if payload and payload.user_id else "u_aarav")
+    )
+    try:
+        post = await svc.toggle_like(post_id, user_id=actor_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     if not post:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
     return post

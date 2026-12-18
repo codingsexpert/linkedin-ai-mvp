@@ -105,6 +105,11 @@ class PostRead(BaseModel):
     created_at: datetime
     author: UserSummary | None = None
     comments_count: int = 0
+    liked_by_me: bool = False
+
+
+class LikeToggleRequest(BaseModel):
+    user_id: str | None = None
 
 
 class JobCreate(BaseModel):

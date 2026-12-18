@@ -78,10 +78,27 @@ async def test_post_like_comment_and_delete_flow(client: AsyncClient) -> None:
     assert post["author"]["id"] == "u_aarav"
     post_id = post["id"]
 
-    # Like post
-    like_resp = await client.post(f"/api/posts/{post_id}/like")
+    # Like post (1st click likes; 2nd click by same user unlikes — never infinite!)
+    like_resp = await client.post(f"/api/posts/{post_id}/like", json={"user_id": "u_aarav"})
     assert like_resp.status_code == 200
     assert like_resp.json()["likes_count"] == 1
+    assert like_resp.json()["liked_by_me"] is True
+
+    unlike_resp = await client.post(f"/api/posts/{post_id}/like", json={"user_id": "u_aarav"})
+    assert unlike_resp.status_code == 200
+    assert unlike_resp.json()["likes_count"] == 0
+    assert unlike_resp.json()["liked_by_me"] is False
+
+    # Re-like by Aarav + like by Priya -> 2 distinct likes, viewer-scoped flag
+    await client.post(f"/api/posts/{post_id}/like", json={"user_id": "u_aarav"})
+    priya_like = await client.post(f"/api/posts/{post_id}/like", json={"user_id": "u_priya"})
+    assert priya_like.json()["likes_count"] == 2
+    assert (await client.get(f"/api/posts/{post_id}?viewer_id=u_aarav")).json()[
+        "liked_by_me"
+    ] is True
+    assert (await client.get(f"/api/posts/{post_id}?viewer_id=u_meera")).json()[
+        "liked_by_me"
+    ] is False
 
     # Add comment
     comment_resp = await client.post(
