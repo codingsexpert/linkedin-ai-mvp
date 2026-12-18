@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from sqlalchemy import or_, select
+
 from app.ai.extraction import auto_tag_text
 from app.ai.guardrails import inspect_input
 from app.ai.index_manager import get_index_manager
 from app.auth import Principal
-from app.db.models import Post
+from app.db.models import Connection, Post
 from app.repositories.core_repo import PostRepository
 from app.schemas.core import PostCreate, PostRead, UserSummary
 from app.services.notification_service import create_notification
@@ -41,6 +43,8 @@ class PostService:
         author_id: str | None = None,
         tag: str | None = None,
         viewer_id: str | None = None,
+        feed_mode: str | None = None,
+        sort: str = "recent",
         limit: int = 30,
         offset: int = 0,
     ) -> list[PostRead]:
@@ -48,6 +52,45 @@ class PostService:
         if tag:
             normalized = tag.lower().lstrip("#")
             items = [p for p in items if any(t.lower().lstrip("#") == normalized for t in p.tags)]
+
+        if feed_mode == "network" and viewer_id:
+            conn_rows = list(
+                (
+                    await self.repo.db.scalars(
+                        select(Connection).where(
+                            Connection.status == "accepted",
+                            or_(
+                                Connection.user_a_id == viewer_id,
+                                Connection.user_b_id == viewer_id,
+                            ),
+                        )
+                    )
+                ).all()
+            )
+            connected_ids = {
+                row.user_b_id if row.user_a_id == viewer_id else row.user_a_id for row in conn_rows
+            }
+            items = [p for p in items if p.author_id in connected_ids]
+        elif feed_mode == "for_you" and viewer_id and sort == "top":
+            viewer = await self.repo.get_author(viewer_id)
+            viewer_skills = {s.lower() for s in (viewer.skills if viewer else [])}
+
+            def _for_you_score(post: Post) -> float:
+                post_tags = {t.lower().lstrip("#") for t in post.tags}
+                overlap = len(viewer_skills & post_tags)
+                content_lc = post.content.lower()
+                skill_hits = sum(1 for sk in viewer_skills if sk and sk in content_lc)
+                engagement = post.likes_count + post.shares_count * 1.5
+                return overlap * 20.0 + skill_hits * 4.0 + engagement
+
+            items = sorted(items, key=_for_you_score, reverse=True)
+        elif sort == "top":
+            items = sorted(
+                items,
+                key=lambda p: (p.likes_count + p.shares_count, p.created_at),
+                reverse=True,
+            )
+
         page = items[offset : offset + limit]
         post_ids = [p.id for p in page]
         counts = await self.repo.get_comment_counts(post_ids)

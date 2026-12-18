@@ -125,11 +125,20 @@ export const api = {
       body: JSON.stringify({ user_id }),
     }),
 
-  getPosts: (tag?: string, viewer_id?: string, author_id?: string) => {
+  getPosts: (
+    tag?: string,
+    viewer_id?: string,
+    author_id?: string,
+    opts?: { feed_mode?: "for_you" | "network"; sort?: "top" | "recent"; limit?: number; offset?: number }
+  ) => {
     const sp = new URLSearchParams();
     if (tag) sp.set("tag", tag);
     if (viewer_id) sp.set("viewer_id", viewer_id);
     if (author_id) sp.set("author_id", author_id);
+    if (opts?.feed_mode) sp.set("feed_mode", opts.feed_mode);
+    if (opts?.sort) sp.set("sort", opts.sort);
+    if (opts?.limit !== undefined) sp.set("limit", String(opts.limit));
+    if (opts?.offset !== undefined) sp.set("offset", String(opts.offset));
     const qs = sp.toString();
     return request<Post[]>(qs ? `/api/posts?${qs}` : "/api/posts");
   },

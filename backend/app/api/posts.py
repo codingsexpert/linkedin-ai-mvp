@@ -21,6 +21,8 @@ async def list_posts(
     author_id: str | None = Query(default=None),
     tag: str | None = Query(default=None),
     viewer_id: str | None = Query(default=None),
+    feed_mode: str | None = Query(default=None, pattern="^(for_you|network)$"),
+    sort: str = Query(default="recent", pattern="^(top|recent)$"),
     limit: int = Query(default=30, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     principal: Principal | None = Depends(get_current_principal),
@@ -31,6 +33,8 @@ async def list_posts(
         author_id=author_id,
         tag=tag,
         viewer_id=active_viewer,
+        feed_mode=feed_mode,
+        sort=sort,
         limit=limit,
         offset=offset,
     )

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -78,7 +78,11 @@ export default function FeedPage() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState("");
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const PAGE_SIZE = 4;
 
   // LinkedIn feed controls
   const [feedTab, setFeedTab] = useState<"for-you" | "network">("for-you");
@@ -102,18 +106,37 @@ export default function FeedPage() {
   const [summarizingId, setSummarizingId] = useState<string | null>(null);
   const [likingIds, setLikingIds] = useState<Record<string, boolean>>({});
 
+  const feedModeParam: "for_you" | "network" = feedTab === "network" ? "network" : "for_you";
+
   useEffect(() => {
     let mounted = true;
-    Promise.all([
-      api.getUser(personaId),
-      api.getPosts(undefined, personaId),
-      api.getMetrics().catch(() => null),
-    ])
-      .then(([user, feed, m]) => {
+    Promise.all([api.getUser(personaId), api.getMetrics().catch(() => null)])
+      .then(([user, m]) => {
         if (!mounted) return;
         setActiveUser(user);
-        setPosts(feed);
         if (m) setMetrics(m);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [personaId]);
+
+  useEffect(() => {
+    let mounted = true;
+    setLoading(true);
+    setError("");
+    api
+      .getPosts(undefined, personaId, undefined, {
+        feed_mode: feedModeParam,
+        sort: sortBy,
+        limit: PAGE_SIZE,
+        offset: 0,
+      })
+      .then((batch) => {
+        if (!mounted) return;
+        setPosts(batch);
+        setHasMore(batch.length === PAGE_SIZE);
       })
       .catch((err: Error) => {
         if (mounted) setError(err.message);
@@ -124,7 +147,44 @@ export default function FeedPage() {
     return () => {
       mounted = false;
     };
-  }, [personaId]);
+  }, [personaId, feedModeParam, sortBy]);
+
+  const loadMorePosts = useCallback(async () => {
+    if (loading || loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const nextBatch = await api.getPosts(undefined, personaId, undefined, {
+        feed_mode: feedModeParam,
+        sort: sortBy,
+        limit: PAGE_SIZE,
+        offset: posts.length,
+      });
+      setPosts((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...nextBatch.filter((p) => !seen.has(p.id))];
+      });
+      setHasMore(nextBatch.length === PAGE_SIZE);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loading, loadingMore, hasMore, personaId, feedModeParam, sortBy, posts.length]);
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMore || loading) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void loadMorePosts();
+        }
+      },
+      { rootMargin: "220px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, loading, loadMorePosts]);
 
   async function handleAIDraft() {
     if (draft.trim().length < 5) return;
@@ -210,14 +270,7 @@ export default function FeedPage() {
     }
   }
 
-  const visiblePosts = [...posts]
-    .filter((p) => !dismissedIds[p.id])
-    .filter((p) => (feedTab === "network" ? p.author?.verified_builder : true))
-    .sort((a, b) =>
-      sortBy === "top"
-        ? b.likes_count - a.likes_count
-        : new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    );
+  const visiblePosts = posts.filter((p) => !dismissedIds[p.id]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[225px_minmax(0,1fr)_300px] gap-6 items-start">
@@ -228,7 +281,7 @@ export default function FeedPage() {
           <div className="h-[58px] bg-gradient-to-r from-[#2c3e50] via-[#1f4e79] to-[#0a66c2]" />
           <div className="px-3.5 pb-4 -mt-9">
             <div className="ring-2 ring-white rounded-full inline-block">
-              <Avatar name={activeUser?.name ?? personaLabel} size="lg" />
+              <Avatar name={activeUser?.name ?? personaLabel} src={activeUser?.avatar_url} size="lg" />
             </div>
             <Link
               href={`/profile/${personaId}`}
@@ -695,6 +748,44 @@ export default function FeedPage() {
               </article>
             );
           })
+        )}
+
+        {/* Lazy-loading infinite scroll sentinel */}
+        {!loading && visiblePosts.length > 0 && (
+          <div ref={sentinelRef} className="py-3 text-center">
+            {loadingMore ? (
+              <div className="card p-4 text-[12px] text-black/60 animate-pulse">
+                Loading more posts...
+              </div>
+            ) : hasMore ? (
+              <button
+                type="button"
+                onClick={() => void loadMorePosts()}
+                className="btn-secondary px-5 py-1.5 text-[12px]"
+              >
+                Load more posts
+              </button>
+            ) : (
+              <p className="text-[12px] text-black/45">
+                {feedTab === "network"
+                  ? "You're caught up with your connections."
+                  : "You're all caught up on For you."}
+              </p>
+            )}
+          </div>
+        )}
+        {!loading && visiblePosts.length === 0 && feedTab === "network" && (
+          <div className="card p-6 text-center space-y-2">
+            <p className="text-[14px] font-semibold text-black/85">
+              No posts from your connections yet
+            </p>
+            <p className="text-[12px] text-black/55">
+              Connect with people and once they accept, their posts will appear here.
+            </p>
+            <Link href="/network" className="btn-primary inline-flex px-4 py-1.5 text-[12px]">
+              Grow your network
+            </Link>
+          </div>
         )}
       </section>
 
