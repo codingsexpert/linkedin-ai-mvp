@@ -17,7 +17,7 @@ A production-style **LinkedIn Clone MVP** engineered from the ground up with rea
 | **Phase 4** | Grounded RAG ("Ask My Network") & Personal AI Career Twin | ✅ Completed |
 | **Phase 5** | Multi-Agent Career Copilot (State Graph + Self-Check + SSE Trace) | ✅ Completed |
 | **Phase 6** | Structured Extraction (Resume Parser, Post Copilot, NL Filters) | ✅ Completed |
-| **Phase 7** | Next.js Frontend MVP (Feed, Jobs, Network, Twin, Copilot, AI Console) | ⏳ Planned |
+| **Phase 7** | Next.js Frontend MVP (Feed, Jobs, Network, Twin, Copilot, AI Console) | ✅ Completed |
 | **Phase 8** | Offline Evals Suite (`Recall@5`, `MRR`, `NDCG@5`), CI & Final Benchmarks | ⏳ Planned |
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for detailed deliverables and exit criteria for every phase.
@@ -154,6 +154,12 @@ uv run uvicorn app.main:app --reload
 # 4. Run backend tests & lint
 uv run ruff check .
 uv run pytest -v
+
+# 5. Run the Next.js frontend (in a second terminal)
+cd ../frontend
+npm install
+npm run dev
+# Frontend: http://localhost:3000
 ```
 
 ---
