@@ -65,7 +65,7 @@ Runs on both inputs and generated outputs:
 ### 3.3 Semantic Cache (`app/ai/cache.py`)
 
 - Stores `(query_embedding, scope, model_tier, response, metadata, created_at)`.
-- Incoming queries compute cosine similarity against entries in the same scope; hits at `similarity >= 0.92` return instantly without invoking the LLM.
+- Incoming queries compute cosine similarity against entries in the same scope; hits at `similarity >= 0.88` return instantly without invoking the LLM (emp. verified: reordered paraphrases score ~0.90 while different-intent queries on the same topic stay ~0.42).
 - Tracks `cache_hits`, `cache_misses`, estimated latency saved, and estimated cost saved.
 - Storage backend: in-memory LRU by default; Redis adapter supported via `REDIS_URL`.
 

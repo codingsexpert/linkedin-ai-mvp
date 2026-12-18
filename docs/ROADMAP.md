@@ -52,13 +52,13 @@ We build **one small, verifiable phase at a time**, keeping every commit structu
 
 ---
 
-## Phase 4 — Grounded RAG & AI Career Twin ⏳
+## Phase 4 — Grounded RAG & AI Career Twin ✅
 **Goal:** Citation-backed Q&A over platform data and single-profile AI Twin.
-- `/api/ai/ask-network` with inline citations (`[U1]`, `[P2]`, `[J3]`) and claim verifier
-- `/api/ai/twin/{user_id}` strictly scoped to one user's verified data (refuses unsupported claims)
-- Unit tests checking citation integrity and out-of-scope refusal
+- [x] `/api/ai/ask-network` with inline citations (`[U1]`, `[P2]`, `[J3]`), guardrails, semantic cache, low-relevance refusal, and claim verifier
+- [x] `/api/ai/twin/{user_id}` strictly scoped to one user's verified data (refuses unsupported skill claims)
+- [x] Integration tests checking citation integrity, semantic cache hits, injection blocking, and out-of-scope refusal
 
-**Exit Criteria:** Grounded responses with clickable source metadata and verifier flags.
+**Exit Criteria:** Grounded responses with clickable source metadata and verifier flags. ✅
 
 ---
 

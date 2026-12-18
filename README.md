@@ -14,7 +14,7 @@ A production-style **LinkedIn Clone MVP** engineered from the ground up with rea
 | **Phase 1** | Backend skeleton (FastAPI + Pydantic v2 + DB + realistic seed data) | ✅ Completed |
 | **Phase 2** | Hybrid Retrieval Engine (BM25 + Vector + RRF + Reranker) | ✅ Completed |
 | **Phase 3** | AI Core (Model Router, Semantic Cache, Guardrails, Telemetry) | ✅ Completed |
-| **Phase 4** | Grounded RAG ("Ask My Network") & Personal AI Career Twin | ⏳ Planned |
+| **Phase 4** | Grounded RAG ("Ask My Network") & Personal AI Career Twin | ✅ Completed |
 | **Phase 5** | Multi-Agent Career Copilot (State Graph + Self-Check + SSE Trace) | ⏳ Planned |
 | **Phase 6** | Structured Extraction (Resume Parser, Post Copilot, NL Filters) | ⏳ Planned |
 | **Phase 7** | Next.js Frontend MVP (Feed, Jobs, Network, Twin, Copilot, AI Console) | ⏳ Planned |
@@ -35,7 +35,7 @@ flowchart LR
     subgraph API["AI Backend (Python · FastAPI · Pydantic v2)"]
         GW["API Layer (REST + SSE Streaming)"]
         GR["Guardrails (Prompt-Injection · PII · Toxicity)"]
-        SC["Semantic Cache (Cosine >= 0.92)"]
+        SC["Semantic Cache (Cosine >= 0.88)"]
         RT["Model Router (Fast vs Reasoning · Fallback · Demo Mode)"]
         LG["Multi-Agent Career Copilot (State Graph + Verifier Loop)"]
         RAG["Grounded RAG (Citations + Claim Verifier)"]
@@ -85,7 +85,7 @@ For full module-level design, math formulas (RRF, semantic cache thresholding), 
    - **Smart Post Composer & Thread Summarizer:** Generates tone-aware posts, hashtags, and concise comment syntheses.
 5. **Production Guardrails, Caching & Model Routing**
    - **Guardrails:** Prompt-injection detection, PII scrubbing (email/phone/API keys), and spam/toxicity screening.
-   - **Semantic Cache:** Embedding-similarity lookup (`cosine ≥ 0.92`) with tracked hit rate and cost savings.
+   - **Semantic Cache:** Embedding-similarity lookup (`cosine ≥ 0.88`) with tracked hit rate and cost savings.
    - **Model Router:** Routes lightweight tasks to fast/cheap models and complex reasoning to stronger models, with retries, fallback, and Zero-Key Demo Mode.
 6. **Observability (`/ai-console`) & Automated Evals**
    - Persists per-request trace spans (`trace_id`, node latency, tokens, estimated cost, cache hit/miss, model tier).
