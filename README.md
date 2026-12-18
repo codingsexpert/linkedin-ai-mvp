@@ -18,7 +18,7 @@ A production-style **LinkedIn Clone MVP** engineered from the ground up with rea
 | **Phase 5** | Multi-Agent Career Copilot (State Graph + Self-Check + SSE Trace) | ⏳ Planned |
 | **Phase 6** | Structured Extraction (Resume Parser, Post Copilot, NL Filters) | ⏳ Planned |
 | **Phase 7** | Next.js Frontend MVP (Feed, Jobs, Network, Twin, Copilot, AI Console) | ⏳ Planned |
-| **Phase 8** | Offline Evals Suite (`Recall@5`, `MRR`, `NDCG@5`), Docker & CI | ⏳ Planned |
+| **Phase 8** | Offline Evals Suite (`Recall@5`, `MRR`, `NDCG@5`), CI & Final Benchmarks | ⏳ Planned |
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for detailed deliverables and exit criteria for every phase.
 
@@ -45,7 +45,7 @@ flowchart LR
     end
 
     subgraph Data["Data, Cache & Evaluation"]
-        DB["SQLite (local) / PostgreSQL + pgvector (prod)"]
+        DB["SQLite (zero-setup local) / Managed Postgres (optional)"]
         RD["In-Memory LRU / Redis (optional)"]
         EV["Offline Eval Suite (Recall@5 · MRR · NDCG@5 · Faithfulness)"]
     end
@@ -100,7 +100,7 @@ For full module-level design, math formulas (RRF, semantic cache thresholding), 
 | **Frontend** | Next.js (App Router), TypeScript, Tailwind CSS, Lucide Icons |
 | **Backend** | Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy (async) |
 | **Retrieval & AI** | BM25 (`rank_bm25`), vector embeddings, RRF fusion, reranker, state-graph orchestration |
-| **Database** | SQLite (zero-setup local default) / PostgreSQL + `pgvector` (Docker / production) |
+| **Database** | SQLite + NumPy vector store (zero-setup, no Docker) / optional managed PostgreSQL |
 | **Cache** | In-memory LRU + embedding cosine cache (Redis optional) |
 | **LLM Providers** | Gemini / OpenAI / Groq via router + deterministic Zero-Key Demo Mode |
 | **Testing & Evals** | `pytest`, custom offline eval runner (`backend/evals/`), GitHub Actions CI |

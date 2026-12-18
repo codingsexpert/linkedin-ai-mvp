@@ -95,9 +95,8 @@ We build **one small, verifiable phase at a time**, keeping every commit structu
 
 ---
 
-## Phase 8 — Automated Evals, Docker Compose & CI ⏳
-**Goal:** Reproducible proof of quality and one-command deployment readiness.
+## Phase 8 — Automated Evals, CI & Final Benchmarks ⏳
+**Goal:** Reproducible proof of quality and zero-Docker deployment readiness.
 - `backend/evals/` benchmark suite: `Recall@5`, `MRR`, `NDCG@5`, BM25 vs Vector vs Hybrid comparison, schema pass rate, citation faithfulness, guardrail catch rate
-- `docker-compose.yml` (PostgreSQL + `pgvector`, Backend, Frontend)
 - `.github/workflows/ci.yml` (lint, `pytest`, evals, frontend build)
-- Update `README.md` with **real measured eval numbers** and final screenshots
+- Update `README.md` with **real measured eval numbers**, run commands, and screenshots

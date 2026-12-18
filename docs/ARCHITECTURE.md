@@ -6,7 +6,7 @@ This document details the technical design for **LinkAI**, an AI-powered LinkedI
 
 ## 1. Design Principles
 
-1. **Zero-Friction Reviewability:** Runs locally with zero paid API keys (`DEMO_MODE=true`) and zero mandatory Docker services (SQLite default; PostgreSQL + `pgvector` supported for production).
+1. **Zero-Friction Reviewability:** Runs natively with zero Docker services, zero paid API keys (`DEMO_MODE=true`), and zero database setup (SQLite + NumPy cosine index default; optional managed PostgreSQL URL supported).
 2. **Typed Contracts Everywhere:** Every API request, LLM structured output, agent state transition, and telemetry span is validated with **Pydantic v2**.
 3. **Explainable & Grounded AI:** Search results expose per-stage scoring; RAG answers carry explicit citation IDs verified against retrieved context.
 4. **Measurable Quality:** Retrieval, extraction, grounding, and guardrails are measured with repeatable offline evaluation datasets instead of subjective demos.
