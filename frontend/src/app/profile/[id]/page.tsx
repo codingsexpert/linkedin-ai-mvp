@@ -5,10 +5,12 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
   ArrowRight,
+  Ban,
   Bell,
   BellOff,
   Briefcase,
   Building2,
+  Camera,
   Check,
   CheckCircle2,
   Clock,
@@ -24,6 +26,7 @@ import {
   ShieldAlert,
   Sparkles,
   ThumbsUp,
+  UserMinus,
   UserPlus,
   X,
 } from "lucide-react";
@@ -63,8 +66,14 @@ export default function ProfilePage() {
   const [mutuals, setMutuals] = useState<User[]>([]);
   const [introPath, setIntroPath] = useState<WarmIntroPath | null>(null);
   const [myAcceptedIds, setMyAcceptedIds] = useState<Set<string>>(new Set());
+  const [myAcceptedConnIds, setMyAcceptedConnIds] = useState<Record<string, string>>({});
   const [myOutgoingPending, setMyOutgoingPending] = useState<Record<string, string>>({});
   const [myIncomingPending, setMyIncomingPending] = useState<Record<string, string>>({});
+  const [blockStatus, setBlockStatus] = useState<{ blocked_by_me: boolean; blocked_me: boolean }>({
+    blocked_by_me: false,
+    blocked_me: false,
+  });
+  const [showAllPosts, setShowAllPosts] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -81,10 +90,12 @@ export default function ProfilePage() {
   const [followedIds, setFollowedIds] = useState<Record<string, boolean>>({});
 
   // Edit profile form
+  const [editName, setEditName] = useState("");
   const [editHeadline, setEditHeadline] = useState("");
   const [editBio, setEditBio] = useState("");
   const [editLocation, setEditLocation] = useState("");
   const [editCompany, setEditCompany] = useState("");
+  const [editGithub, setEditGithub] = useState("");
   const [editSkills, setEditSkills] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -120,19 +131,24 @@ export default function ProfilePage() {
       setAllUsers(usersList);
       setPosts(userPosts);
       setConnectionsCount(profileConns.length);
+      setEditName(u.name);
       setEditHeadline(u.headline);
       setEditBio(u.bio);
       setEditLocation(u.location);
       setEditCompany(u.company);
+      setEditGithub(u.github_url || "");
       setEditSkills(u.skills.join(", "));
+      setShowAllPosts(false);
 
       const accepted = new Set<string>();
+      const acceptedMap: Record<string, string> = {};
       const outgoing: Record<string, string> = {};
       const incoming: Record<string, string> = {};
       for (const edge of myConns) {
         const otherId = edge.user_a_id === personaId ? edge.user_b_id : edge.user_a_id;
         if (edge.status === "accepted") {
           accepted.add(otherId);
+          acceptedMap[otherId] = edge.id;
         } else if (edge.status === "pending") {
           if (edge.requester_id === personaId) {
             outgoing[otherId] = edge.id;
@@ -142,19 +158,25 @@ export default function ProfilePage() {
         }
       }
       setMyAcceptedIds(accepted);
+      setMyAcceptedConnIds(acceptedMap);
       setMyOutgoingPending(outgoing);
       setMyIncomingPending(incoming);
 
       if (personaId !== userId) {
-        const [mList, path] = await Promise.all([
+        const [mList, path, blk] = await Promise.all([
           api.getMutuals(personaId, userId).catch(() => []),
           api.getWarmIntroPath(personaId, userId).catch(() => null),
+          api
+            .getBlockStatus(personaId, userId)
+            .catch(() => ({ blocked_by_me: false, blocked_me: false })),
         ]);
         setMutuals(mList);
         setIntroPath(path);
+        setBlockStatus(blk);
       } else {
         setMutuals([]);
         setIntroPath(null);
+        setBlockStatus({ blocked_by_me: false, blocked_me: false });
       }
     } catch (err) {
       setError((err as Error).message);
@@ -264,6 +286,88 @@ export default function ProfilePage() {
     }
   }
 
+  async function handleRemoveConnection(targetUserId: string) {
+    const connId = myAcceptedConnIds[targetUserId];
+    if (!connId || connectingId) return;
+    setConnectingId(targetUserId);
+    setMoreOpen(false);
+    try {
+      await api.ignoreConnection(connId);
+      setMyAcceptedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(targetUserId);
+        return next;
+      });
+      setMyAcceptedConnIds((prev) => {
+        const next = { ...prev };
+        delete next[targetUserId];
+        return next;
+      });
+      if (targetUserId === userId) {
+        setConnectionsCount((c) => Math.max(0, c - 1));
+      }
+      showToast("Connection removed");
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setConnectingId(null);
+    }
+  }
+
+  async function handleToggleBlock() {
+    if (!user || isSelf) return;
+    setMoreOpen(false);
+    try {
+      if (blockStatus.blocked_by_me) {
+        await api.unblockUser(personaId, user.id);
+        setBlockStatus((b) => ({ ...b, blocked_by_me: false }));
+        showToast(`${firstName} unblocked`);
+      } else {
+        await api.blockUser(personaId, user.id);
+        setBlockStatus((b) => ({ ...b, blocked_by_me: true }));
+        setMyAcceptedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(user.id);
+          return next;
+        });
+        setMyOutgoingPending((prev) => {
+          const next = { ...prev };
+          delete next[user.id];
+          return next;
+        });
+        setMyIncomingPending((prev) => {
+          const next = { ...prev };
+          delete next[user.id];
+          return next;
+        });
+        showToast(`${firstName} blocked`);
+      }
+    } catch (err) {
+      showToast((err as Error).message);
+    }
+  }
+
+  async function handlePhotoUpload(file: File | null) {
+    if (!file || !user || !isSelf) return;
+    if (file.size > 2 * 1024 * 1024) {
+      showToast("Please choose an image smaller than 2MB");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) return;
+      try {
+        const updated = await api.updateUser(user.id, { avatar_url: dataUrl });
+        setUser(updated);
+        showToast("Profile photo updated!");
+      } catch (err) {
+        showToast((err as Error).message);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
   async function handleToggleOpenToWork() {
     if (!user || !isSelf) return;
     try {
@@ -284,10 +388,12 @@ export default function ProfilePage() {
         .map((s) => s.trim())
         .filter(Boolean);
       const updated = await api.updateUser(user.id, {
+        name: editName.trim() || user.name,
         headline: editHeadline.trim(),
         bio: editBio.trim(),
         location: editLocation.trim(),
         company: editCompany.trim(),
+        github_url: editGithub.trim(),
         skills,
       });
       setUser(updated);
@@ -433,15 +539,38 @@ export default function ProfilePage() {
             <div className="px-6 pb-6">
               {/* Avatar + right bell toggle */}
               <div className="flex items-end justify-between -mt-[86px] mb-3 relative z-10">
-                <div className="rounded-full ring-4 ring-white overflow-hidden bg-white shadow-sm">
-                  <div className="h-[144px] w-[144px] flex items-center justify-center rounded-full bg-[#0a66c2] text-white text-[44px] font-bold select-none">
-                    {user.name
-                      .split(/\s+/)
-                      .map((p) => p[0])
-                      .slice(0, 2)
-                      .join("")
-                      .toUpperCase()}
-                  </div>
+                <div className="relative rounded-full ring-4 ring-white overflow-hidden bg-white shadow-sm group">
+                  {user.avatar_url ? (
+                    <img
+                      src={user.avatar_url}
+                      alt={user.name}
+                      className="h-[144px] w-[144px] object-cover rounded-full"
+                    />
+                  ) : (
+                    <div className="h-[144px] w-[144px] flex items-center justify-center rounded-full bg-[#0a66c2] text-white text-[44px] font-bold select-none">
+                      {user.name
+                        .split(/\s+/)
+                        .map((p) => p[0])
+                        .slice(0, 2)
+                        .join("")
+                        .toUpperCase()}
+                    </div>
+                  )}
+                  {isSelf && (
+                    <label
+                      title="Change profile photo"
+                      className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Camera className="h-5 w-5 mb-1" />
+                      Change photo
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        onChange={(e) => void handlePhotoUpload(e.target.files?.[0] ?? null)}
+                      />
+                    </label>
+                  )}
                 </div>
                 {!isSelf && (
                   <button
@@ -641,13 +770,30 @@ export default function ProfilePage() {
                         <MoreHorizontal className="h-4 w-4" />
                       </button>
                       {moreOpen && (
-                        <div className="absolute left-0 top-11 w-[210px] card shadow-lg py-1.5 text-[13px] z-30">
+                        <div className="absolute left-0 top-11 w-[220px] card shadow-lg py-1.5 text-[13px] z-30">
                           <button
                             type="button"
                             onClick={handleCopyLink}
                             className="w-full text-left px-3.5 py-2 hover:bg-[#f4f2ee] flex items-center gap-2"
                           >
                             <Copy className="h-4 w-4 text-black/60" /> Copy profile link
+                          </button>
+                          {isConnected && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveConnection(user.id)}
+                              className="w-full text-left px-3.5 py-2 hover:bg-[#f4f2ee] flex items-center gap-2 text-[#b45309]"
+                            >
+                              <UserMinus className="h-4 w-4" /> Remove connection
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleBlock()}
+                            className="w-full text-left px-3.5 py-2 hover:bg-[#fff1f2] flex items-center gap-2 text-[#be123c]"
+                          >
+                            <Ban className="h-4 w-4" />
+                            {blockStatus.blocked_by_me ? "Unblock user" : "Block user"}
                           </button>
                           <Link
                             href="/copilot"
@@ -786,7 +932,7 @@ export default function ProfilePage() {
                   </p>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {posts.slice(0, 4).map((post) => (
+                    {(showAllPosts ? posts : posts.slice(0, 4)).map((post) => (
                       <article
                         key={post.id}
                         className="rounded-lg border border-[#dfdedb] p-3.5 flex flex-col justify-between gap-2.5 bg-white"
@@ -842,12 +988,21 @@ export default function ProfilePage() {
                   </div>
                 )}
                 <div className="border-t border-[#dfdedb] pt-2.5 text-center">
-                  <Link
-                    href="/"
-                    className="inline-flex items-center gap-1 text-[14px] font-semibold text-black/75 hover:text-black"
-                  >
-                    Show all posts <ArrowRight className="h-4 w-4" />
-                  </Link>
+                  {posts.length > 4 ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllPosts((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[14px] font-semibold text-black/75 hover:text-[#0a66c2]"
+                    >
+                      {showAllPosts ? "Show fewer posts" : `Show all ${posts.length} posts`}{" "}
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <span className="text-[12px] text-black/50">
+                      Showing all {posts.length} {posts.length === 1 ? "post" : "posts"} by{" "}
+                      {firstName}
+                    </span>
+                  )}
                 </div>
               </>
             )}
@@ -1220,6 +1375,14 @@ export default function ProfilePage() {
             </div>
             <div className="space-y-3 text-[13px]">
               <label className="block space-y-1">
+                <span className="font-semibold text-black/75">Full name</span>
+                <input
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full rounded border border-black/25 px-3 py-1.5"
+                />
+              </label>
+              <label className="block space-y-1">
                 <span className="font-semibold text-black/75">Headline</span>
                 <input
                   value={editHeadline}
@@ -1254,6 +1417,15 @@ export default function ProfilePage() {
                   />
                 </label>
               </div>
+              <label className="block space-y-1">
+                <span className="font-semibold text-black/75">GitHub URL</span>
+                <input
+                  value={editGithub}
+                  onChange={(e) => setEditGithub(e.target.value)}
+                  placeholder="https://github.com/..."
+                  className="w-full rounded border border-black/25 px-3 py-1.5"
+                />
+              </label>
               <label className="block space-y-1">
                 <span className="font-semibold text-black/75">Skills (comma-separated)</span>
                 <input

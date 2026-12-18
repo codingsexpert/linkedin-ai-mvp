@@ -32,6 +32,8 @@ class UserBase(BaseModel):
     projects: list[dict[str, Any]] = Field(default_factory=list)
     github_url: str = ""
     verified_builder: bool = False
+    avatar_url: str = ""
+    cover_url: str = ""
 
 
 class UserCreate(UserBase):
@@ -39,6 +41,7 @@ class UserCreate(UserBase):
 
 
 class UserUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
     headline: str | None = Field(default=None, min_length=2, max_length=240)
     bio: str | None = None
     company: str | None = None
@@ -47,13 +50,19 @@ class UserUpdate(BaseModel):
     years_experience: float | None = Field(default=None, ge=0.0, le=60.0)
     open_to_work: bool | None = None
     skills: list[str] | None = None
+    experience: list[dict[str, Any]] | None = None
+    education: list[dict[str, Any]] | None = None
+    projects: list[dict[str, Any]] | None = None
     github_url: str | None = None
+    avatar_url: str | None = None
+    cover_url: str | None = None
 
 
 class UserRead(UserBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
+    last_active_at: datetime | None = None
     created_at: datetime
 
 
@@ -67,6 +76,8 @@ class UserSummary(BaseModel):
     company: str
     location: str
     verified_builder: bool
+    avatar_url: str = ""
+    last_active_at: datetime | None = None
 
 
 class CommentCreate(BaseModel):

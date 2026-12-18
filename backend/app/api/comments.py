@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 from app.db.database import get_db
 from app.db.models import Comment, Post, User
 from app.schemas.core import CommentCreate, CommentRead, UserSummary
+from app.services.notification_service import create_notification
 
 router = APIRouter(prefix="/api/posts/{post_id}/comments", tags=["comments"])
 
@@ -53,6 +54,16 @@ async def create_comment(
 
     comment = Comment(post_id=post_id, author_id=payload.author_id, content=payload.content.strip())
     db.add(comment)
+    await create_notification(
+        db,
+        recipient_id=post.author_id,
+        actor_id=payload.author_id,
+        kind="comment",
+        entity_id=post_id,
+        title=f"{author.name} commented on your post",
+        body=payload.content.strip()[:140],
+        href=f"/profile/{post.author_id}",
+    )
     await db.commit()
     await db.refresh(comment)
     return CommentRead(

@@ -1,5 +1,6 @@
 import type {
   AgentTraceEvent,
+  AppNotification,
   CommentItem,
   ComposePostResponse,
   CopilotResponse,
@@ -61,17 +62,67 @@ export const api = {
   updateUser: (
     userId: string,
     payload: Partial<{
+      name: string;
       headline: string;
       bio: string;
       company: string;
       location: string;
       open_to_work: boolean;
       skills: string[];
+      github_url: string;
+      avatar_url: string;
+      cover_url: string;
+      experience: { title: string; company: string; duration: string; highlights: string[] }[];
+      education: { degree: string; institution: string; year: string }[];
+      projects: { name: string; summary: string; tech: string[] }[];
     }>
   ) =>
     request<User>(`/api/users/${encodeURIComponent(userId)}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
+    }),
+  heartbeat: (userId: string) =>
+    request<{ user_id: string; last_active_at: string }>(
+      `/api/users/${encodeURIComponent(userId)}/heartbeat`,
+      { method: "POST" }
+    ),
+  getBlocks: (userId: string) =>
+    request<{ blocked_id: string; name: string; headline: string; created_at: string }[]>(
+      `/api/blocks?user_id=${encodeURIComponent(userId)}`
+    ),
+  getBlockStatus: (blockerId: string, targetId: string) =>
+    request<{ blocked_by_me: boolean; blocked_me: boolean }>(
+      `/api/blocks/status?blocker_id=${encodeURIComponent(blockerId)}&target_id=${encodeURIComponent(targetId)}`
+    ),
+  blockUser: (blocker_id: string, blocked_id: string) =>
+    request<{ blocker_id: string; blocked_id: string; status: string }>("/api/blocks", {
+      method: "POST",
+      body: JSON.stringify({ blocker_id, blocked_id }),
+    }),
+  unblockUser: (blockerId: string, blockedId: string) =>
+    fetch(
+      `${API_BASE}/api/blocks?blocker_id=${encodeURIComponent(blockerId)}&blocked_id=${encodeURIComponent(blockedId)}`,
+      { method: "DELETE" }
+    ).then((res) => {
+      if (!res.ok) throw new Error(`Failed (${res.status})`);
+    }),
+  getNotifications: (userId: string) =>
+    request<{ items: AppNotification[]; unread_count: number }>(
+      `/api/notifications?user_id=${encodeURIComponent(userId)}`
+    ),
+  markNotificationRead: (notificationId: string) =>
+    request<{ is_read: boolean }>(`/api/notifications/${encodeURIComponent(notificationId)}/read`, {
+      method: "POST",
+    }),
+  markAllNotificationsRead: (userId: string) =>
+    request<{ marked_read: number }>(
+      `/api/notifications/read-all?user_id=${encodeURIComponent(userId)}`,
+      { method: "POST" }
+    ),
+  repostPost: (postId: string, user_id?: string) =>
+    request<Post>(`/api/posts/${encodeURIComponent(postId)}/repost`, {
+      method: "POST",
+      body: JSON.stringify({ user_id }),
     }),
 
   getPosts: (tag?: string, viewer_id?: string, author_id?: string) => {

@@ -184,3 +184,86 @@ async def test_real_direct_messages_no_auto_reply(client: AsyncClient) -> None:
     assert reply_resp.status_code == 201
     thread_u1 = (await client.get(f"/api/messages?user_id={u1}&other_user_id={u2}")).json()
     assert [m["sender_id"] for m in thread_u1] == [u1, u2]
+
+
+async def test_presence_blocks_remove_connection_and_notifications(client: AsyncClient) -> None:
+    u1 = (
+        await client.post(
+            "/api/auth/register",
+            json={"name": "User One", "email": "one@example.com", "password": "pass1"},
+        )
+    ).json()["user_id"]
+    u2 = (
+        await client.post(
+            "/api/auth/register",
+            json={"name": "User Two", "email": "two@example.com", "password": "pass2"},
+        )
+    ).json()["user_id"]
+
+    # Heartbeat sets last_active_at
+    hb = await client.post(f"/api/users/{u1}/heartbeat")
+    assert hb.status_code == 200
+    assert (await client.get(f"/api/users/{u1}")).json()["last_active_at"] is not None
+
+    # Profile update supports avatar_url and full name
+    upd = await client.patch(
+        f"/api/users/{u1}",
+        json={"name": "User One Updated", "avatar_url": "data:image/png;base64,iVBORw0KGgo="},
+    )
+    assert upd.status_code == 200
+    assert upd.json()["name"] == "User One Updated"
+    assert upd.json()["avatar_url"].startswith("data:image/png;base64,")
+
+    # u1 creates post; u2 likes, comments, reposts -> u1 receives 3 real notifications
+    post_id = (
+        await client.post(
+            "/api/posts",
+            json={"author_id": u1, "content": "Testing real notifications!"},
+        )
+    ).json()["id"]
+    await client.post(f"/api/posts/{post_id}/like", json={"user_id": u2})
+    await client.post(
+        f"/api/posts/{post_id}/comments",
+        json={"author_id": u2, "content": "Nice post!"},
+    )
+    rep = await client.post(f"/api/posts/{post_id}/repost", json={"user_id": u2})
+    assert rep.status_code == 200
+    assert rep.json()["shares_count"] == 1
+
+    notifs = (await client.get(f"/api/notifications?user_id={u1}")).json()
+    kinds = {n["kind"] for n in notifs["items"]}
+    assert {"like", "comment", "repost"}.issubset(kinds)
+    assert notifs["unread_count"] >= 3
+
+    # Mark all read
+    mark_all = await client.post(f"/api/notifications/read-all?user_id={u1}")
+    assert mark_all.status_code == 200
+    assert (await client.get(f"/api/notifications?user_id={u1}")).json()["unread_count"] == 0
+
+    # Block user removes connection and blocks DMs
+    conn_id = (
+        await client.post(
+            "/api/connections",
+            json={"user_a_id": u1, "user_b_id": u2, "requester_id": u1},
+        )
+    ).json()["id"]
+    await client.post(f"/api/connections/{conn_id}/accept")
+    blk = await client.post("/api/blocks", json={"blocker_id": u1, "blocked_id": u2})
+    assert blk.status_code == 201
+    assert (await client.get(f"/api/connections/status?source_id={u1}&target_id={u2}")).json()[
+        "status"
+    ] == "none"
+    dm_blocked = await client.post(
+        "/api/messages",
+        json={"sender_id": u2, "recipient_id": u1, "content": "Can I message?"},
+    )
+    assert dm_blocked.status_code == 403
+
+    # Unblock allows messaging again
+    unblk = await client.delete(f"/api/blocks?blocker_id={u1}&blocked_id={u2}")
+    assert unblk.status_code == 204
+    dm_ok = await client.post(
+        "/api/messages",
+        json={"sender_id": u2, "recipient_id": u1, "content": "Now it works!"},
+    )
+    assert dm_ok.status_code == 201

@@ -6,6 +6,8 @@ export interface UserSummary {
   company: string;
   location: string;
   verified_builder: boolean;
+  avatar_url?: string;
+  last_active_at?: string | null;
 }
 
 export interface UserExperience {
@@ -38,6 +40,22 @@ export interface User extends UserSummary {
   education: UserEducation[];
   projects: UserProject[];
   github_url: string;
+  cover_url?: string;
+  created_at: string;
+}
+
+export interface AppNotification {
+  id: string;
+  recipient_id: string;
+  actor_id: string;
+  actor_name: string;
+  actor_avatar_url: string;
+  kind: "like" | "comment" | "repost" | "connection_request" | "connection_accepted" | "message" | string;
+  entity_id: string;
+  title: string;
+  body: string;
+  href: string;
+  is_read: boolean;
   created_at: string;
 }
 

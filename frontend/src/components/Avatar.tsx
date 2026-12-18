@@ -23,9 +23,11 @@ function getTone(seed: string): string {
 
 export function Avatar({
   name,
+  src,
   size = "md",
 }: {
   name: string;
+  src?: string | null;
   size?: "sm" | "md" | "lg";
 }) {
   const dims =
@@ -34,6 +36,15 @@ export function Avatar({
       : size === "lg"
         ? "h-16 w-16 text-lg"
         : "h-11 w-11 text-sm";
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        className={`${dims} rounded-full object-cover shrink-0 bg-[#f4f2ee]`}
+      />
+    );
+  }
   return (
     <div
       className={`${dims} ${getTone(name)} rounded-full flex items-center justify-center font-semibold shrink-0 select-none`}

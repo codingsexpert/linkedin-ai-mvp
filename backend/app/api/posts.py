@@ -82,6 +82,27 @@ async def like_post(
     return post
 
 
+@router.post("/{post_id}/repost", response_model=PostRead)
+async def repost_post(
+    post_id: str,
+    payload: LikeToggleRequest | None = Body(default=None),
+    principal: Principal | None = Depends(get_current_principal),
+    svc: PostService = Depends(_service),
+) -> PostRead:
+    actor_id = (
+        principal.user_id
+        if principal is not None
+        else (payload.user_id if payload and payload.user_id else "u_aarav")
+    )
+    try:
+        post = await svc.repost(post_id, user_id=actor_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    if not post:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
+    return post
+
+
 @router.delete("/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_post(
     post_id: str,

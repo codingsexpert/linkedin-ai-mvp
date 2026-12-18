@@ -3,12 +3,12 @@
 from collections import defaultdict, deque
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.database import get_db
-from app.db.models import Connection, User
+from app.db.models import Connection, User, UserBlock
 from app.db.seed import canonical_pair
 from app.schemas.core import (
     ConnectionCreate,
@@ -18,6 +18,7 @@ from app.schemas.core import (
     UserSummary,
     WarmIntroPathResponse,
 )
+from app.services.notification_service import create_notification
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
 
@@ -127,7 +128,29 @@ async def create_connection(
     if not user_a or not user_b:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
+    blocked = await db.scalar(
+        select(UserBlock).where(
+            or_(
+                and_(
+                    UserBlock.blocker_id == payload.user_a_id,
+                    UserBlock.blocked_id == payload.user_b_id,
+                ),
+                and_(
+                    UserBlock.blocker_id == payload.user_b_id,
+                    UserBlock.blocked_id == payload.user_a_id,
+                ),
+            )
+        )
+    )
+    if blocked:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cannot send connection request because one user has blocked the other",
+        )
+
     requester = payload.requester_id or payload.user_a_id
+    recipient = payload.user_b_id if requester == payload.user_a_id else payload.user_a_id
+    req_user = user_a if requester == user_a.id else user_b
     a, b = canonical_pair(payload.user_a_id, payload.user_b_id)
     conn = Connection(
         user_a_id=a,
@@ -138,6 +161,17 @@ async def create_connection(
     )
     db.add(conn)
     try:
+        await db.flush()
+        await create_notification(
+            db,
+            recipient_id=recipient,
+            actor_id=requester,
+            kind="connection_request",
+            entity_id=conn.id,
+            title=f"{req_user.name} sent you a connection request",
+            body=conn.context or req_user.headline,
+            href="/network",
+        )
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
@@ -158,6 +192,18 @@ async def accept_connection(
     if not conn:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found")
     conn.status = "accepted"
+    accepter_id = conn.user_b_id if conn.requester_id == conn.user_a_id else conn.user_a_id
+    accepter = await db.get(User, accepter_id)
+    await create_notification(
+        db,
+        recipient_id=conn.requester_id,
+        actor_id=accepter_id,
+        kind="connection_accepted",
+        entity_id=conn.id,
+        title=f"{accepter.name if accepter else 'A member'} accepted your connection request",
+        body="You are now 1st-degree connections.",
+        href=f"/profile/{accepter_id}",
+    )
     await db.commit()
     await db.refresh(conn)
     return conn

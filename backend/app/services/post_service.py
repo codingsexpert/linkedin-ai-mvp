@@ -9,6 +9,7 @@ from app.auth import Principal
 from app.db.models import Post
 from app.repositories.core_repo import PostRepository
 from app.schemas.core import PostCreate, PostRead, UserSummary
+from app.services.notification_service import create_notification
 
 
 def _serialize_post(post: Post, comments_count: int, *, liked_by_me: bool = False) -> PostRead:
@@ -94,8 +95,46 @@ class PostService:
         if not actor:
             raise LookupError("User not found")
         updated, liked = await self.repo.toggle_like(post, user_id)
+        if liked and post.author_id != user_id:
+            await create_notification(
+                self.repo.db,
+                recipient_id=post.author_id,
+                actor_id=user_id,
+                kind="like",
+                entity_id=post_id,
+                title=f"{actor.name} liked your post",
+                body=post.content[:140],
+                href=f"/profile/{post.author_id}",
+                commit=True,
+            )
         counts = await self.repo.get_comment_counts([post_id])
         return _serialize_post(updated, counts.get(post_id, 0), liked_by_me=liked)
+
+    async def repost(self, post_id: str, *, user_id: str) -> PostRead | None:
+        post = await self.repo.get_by_id(post_id)
+        if not post:
+            return None
+        actor = await self.repo.get_author(user_id)
+        if not actor:
+            raise LookupError("User not found")
+        post.shares_count += 1
+        await self.repo.db.commit()
+        await self.repo.db.refresh(post)
+        if post.author_id != user_id:
+            await create_notification(
+                self.repo.db,
+                recipient_id=post.author_id,
+                actor_id=user_id,
+                kind="repost",
+                entity_id=post_id,
+                title=f"{actor.name} reposted your update",
+                body=post.content[:140],
+                href=f"/profile/{post.author_id}",
+                commit=True,
+            )
+        counts = await self.repo.get_comment_counts([post_id])
+        liked_ids = await self.repo.get_liked_post_ids([post_id], user_id)
+        return _serialize_post(post, counts.get(post_id, 0), liked_by_me=(post_id in liked_ids))
 
     async def delete_post(self, post_id: str, *, principal: Principal | None = None) -> bool:
         post = await self.repo.get_by_id(post_id, with_author=False)
