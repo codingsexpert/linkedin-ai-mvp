@@ -72,7 +72,7 @@ function MessagingWorkspace() {
       date: "Live",
       isAI: true,
     },
-    ...users.slice(0, 8).map((u, idx) => ({
+    ...users.map((u, idx) => ({
       id: u.id,
       name: u.name,
       headline: u.headline,
@@ -235,9 +235,18 @@ function MessagingWorkspace() {
           <div className="flex flex-col min-h-0 bg-white">
             <div className="px-4 py-2.5 border-b border-[#dfdedb] flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-[14px] font-semibold text-black/90 truncate">
-                  {activeConv?.name}
-                </p>
+                {activeConv && !activeConv.isAI ? (
+                  <Link
+                    href={`/profile/${activeConv.id}`}
+                    className="text-[14px] font-semibold text-black/90 hover:text-[#0a66c2] hover:underline truncate block"
+                  >
+                    {activeConv.name}
+                  </Link>
+                ) : (
+                  <p className="text-[14px] font-semibold text-black/90 truncate">
+                    {activeConv?.name}
+                  </p>
+                )}
                 <p className="text-[11px] text-black/55 truncate">{activeConv?.headline}</p>
               </div>
               <div className="flex items-center gap-2 text-black/60 shrink-0">
@@ -254,10 +263,21 @@ function MessagingWorkspace() {
                       <Sparkles className="h-7 w-7" />
                     </span>
                   ) : (
-                    <Avatar name={activeConv.name} size="lg" />
+                    <Link href={`/profile/${activeConv.id}`} className="hover:opacity-90">
+                      <Avatar name={activeConv.name} size="lg" />
+                    </Link>
                   )}
                   <p className="text-[16px] font-semibold mt-2 text-black/90">
-                    {activeConv.name}{" "}
+                    {activeConv.isAI ? (
+                      activeConv.name
+                    ) : (
+                      <Link
+                        href={`/profile/${activeConv.id}`}
+                        className="hover:text-[#0a66c2] hover:underline"
+                      >
+                        {activeConv.name}
+                      </Link>
+                    )}{" "}
                     <span className="text-[12px] font-normal text-black/50">
                       · {activeConv.isAI ? "Grounded RAG" : "AI Career Twin"}
                     </span>
@@ -276,12 +296,23 @@ function MessagingWorkspace() {
                         <Sparkles className="h-4 w-4" />
                       </span>
                     ) : (
-                      <Avatar name={msg.author} size="sm" />
+                      <Link href={`/profile/${activeConv.id}`}>
+                        <Avatar name={msg.author} size="sm" />
+                      </Link>
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-black/90">{msg.author}</span>
+                      {msg.sender === "them" && activeConv && !activeConv.isAI ? (
+                        <Link
+                          href={`/profile/${activeConv.id}`}
+                          className="font-semibold text-black/90 hover:text-[#0a66c2] hover:underline"
+                        >
+                          {msg.author}
+                        </Link>
+                      ) : (
+                        <span className="font-semibold text-black/90">{msg.author}</span>
+                      )}
                       <span className="text-[11px] text-black/50">{msg.time}</span>
                       {msg.sender === "me" && (
                         <CheckCheck className="h-3.5 w-3.5 text-black/45 ml-auto" />
