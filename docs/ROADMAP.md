@@ -73,15 +73,15 @@ We build **one small, verifiable phase at a time**, keeping every commit structu
 
 ---
 
-## Phase 6 — Structured Extraction & Content Copilots ⏳
+## Phase 6 — Structured Extraction & Content Copilots ✅
 **Goal:** High-value LinkedIn AI assistants powered by Pydantic-validated outputs.
-- Resume text/PDF → structured profile JSON auto-fill (`/api/ai/parse-resume`)
-- Natural-language recruiter query → structured filters + hybrid search (`/api/ai/recruiter-search`)
-- Smart Post Composer with tone options & auto-hashtags (`/api/ai/compose-post`)
-- Comment Thread Summarizer & Smart Replies (`/api/ai/summarize-thread`)
-- Auto-moderation + auto-tagging hook on post creation
+- [x] Resume text → structured profile JSON auto-fill (`/api/ai/parse-resume`) with PII scrubbing
+- [x] Natural-language recruiter query → structured filters + hybrid candidate search (`/api/ai/recruiter-search`)
+- [x] Smart Post Composer with tone options & auto-hashtags (`/api/ai/compose-post`)
+- [x] Comment Thread Summarizer & Smart Replies (`/api/ai/summarize-thread/{post_id}`)
+- [x] Auto-moderation & auto-tagging hook wired directly into `POST /api/posts`
 
-**Exit Criteria:** Every extraction endpoint returns strictly validated Pydantic payloads.
+**Exit Criteria:** Every extraction endpoint returns strictly validated Pydantic payloads. ✅
 
 ---
 
