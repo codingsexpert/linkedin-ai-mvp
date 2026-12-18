@@ -5,6 +5,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.ai.extraction import auto_tag_text
+from app.ai.guardrails import inspect_input
 from app.db.database import get_db
 from app.db.models import Comment, Post, User
 from app.schemas.core import PostCreate, PostRead, UserSummary
@@ -77,11 +79,17 @@ async def create_post(payload: PostCreate, db: AsyncSession = Depends(get_db)) -
     if not author:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Author not found")
 
+    guard = inspect_input(payload.content, block_on_injection=False)
     cleaned_tags = [t if t.startswith("#") else f"#{t}" for t in payload.tags if t.strip()]
+    if not cleaned_tags:
+        cleaned_tags = auto_tag_text(guard.sanitized_text)
+    moderation_status = "flagged" if guard.flags else "approved"
     post = Post(
         author_id=payload.author_id,
-        content=payload.content.strip(),
+        content=guard.sanitized_text.strip(),
         tags=cleaned_tags,
+        moderation_status=moderation_status,
+        moderation_flags=guard.flags,
     )
     db.add(post)
     await db.commit()

@@ -9,6 +9,7 @@ from app.api import (
     comments,
     connections,
     copilot,
+    extraction,
     health,
     jobs,
     observability,
@@ -60,6 +61,7 @@ def create_app() -> FastAPI:
     app.include_router(observability.router)
     app.include_router(rag.router)
     app.include_router(copilot.router)
+    app.include_router(extraction.router)
     return app
 
 
