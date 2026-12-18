@@ -53,8 +53,15 @@ class ModelResponse:
     attempts: int = 1
 
 
+DEFAULT_MODELS: dict[str, dict[ModelTier, str]] = {
+    "groq": {"fast": "openai/gpt-oss-20b", "reasoning": "openai/gpt-oss-120b"},
+    "gemini": {"fast": "gemini-3-flash-preview", "reasoning": "gemini-3-flash-preview"},
+    "openai": {"fast": "gpt-4o-mini", "reasoning": "gpt-4o"},
+}
+
+
 class ModelRouter:
-    """Routes prompts to fast/reasoning providers with retry and demo-mode fallback."""
+    """Routes prompts across fast/reasoning providers with circuit breaker & fallback."""
 
     def __init__(
         self,
@@ -72,25 +79,31 @@ class ModelRouter:
             return "demo"
         return "fast" if task_complexity == "simple" else "reasoning"
 
-    def _model_name_for_tier(self, tier: ModelTier) -> str:
-        if tier == "fast":
-            return self.settings.fast_model
-        if tier == "reasoning":
-            return self.settings.reasoning_model
-        return "deterministic-demo-v1"
+    def _model_name_for_tier(self, tier: ModelTier, provider: str = "gemini") -> str:
+        if tier == "demo":
+            return "deterministic-demo-v1"
+        provider_models = DEFAULT_MODELS.get(provider)
+        if provider_models and tier in provider_models:
+            return provider_models[tier]
+        return self.settings.fast_model if tier == "fast" else self.settings.reasoning_model
+
+    def _configured_providers(self, requested_tier: ModelTier) -> list[str]:
+        if self.settings.effective_demo_mode:
+            return []
+        if self.settings.llm_provider != "auto":
+            return [self.settings.llm_provider]
+        # Prefer Groq (low-latency & active reasoning) -> Gemini -> OpenAI
+        order = ("groq", "gemini", "openai")
+        key_map = {
+            "openai": self.settings.openai_api_key,
+            "groq": self.settings.groq_api_key,
+            "gemini": self.settings.gemini_api_key,
+        }
+        return [p for p in order if key_map.get(p)]
 
     def _provider_name(self) -> str:
-        if self.settings.effective_demo_mode:
-            return "local-demo"
-        if self.settings.llm_provider != "auto":
-            return self.settings.llm_provider
-        if self.settings.gemini_api_key:
-            return "gemini"
-        if self.settings.openai_api_key:
-            return "openai"
-        if self.settings.groq_api_key:
-            return "groq"
-        return "local-demo"
+        configured = self._configured_providers("reasoning")
+        return configured[0] if configured else "local-demo"
 
     async def _call_live_provider(
         self,
@@ -180,8 +193,8 @@ class ModelRouter:
                 attempts=1,
             )
 
-        provider = self._provider_name()
-        if not self.breakers.allow_request(provider):
+        providers = self._configured_providers(requested_tier)
+        if not providers:
             output = demo_fn()
             completion_tokens = estimate_tokens(output)
             elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
@@ -189,65 +202,75 @@ class ModelRouter:
                 text=output,
                 tier_used="demo",
                 model_name=self._model_name_for_tier("demo"),
-                provider="local-demo-circuit-open",
+                provider="local-demo",
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
                 estimated_cost_usd=0.0,
                 latency_ms=elapsed_ms,
-                fallback_used=True,
-                attempts=0,
+                fallback_used=False,
+                attempts=1,
             )
 
         tier_chain: list[ModelTier] = (
             ["reasoning", "fast"] if requested_tier == "reasoning" else ["fast"]
         )
         attempts = 0
-        for tier in tier_chain:
-            model_name = self._model_name_for_tier(tier)
-            for retry_idx in range(self.max_retries + 1):
-                attempts += 1
-                try:
-                    output = await self._call_live_provider(
-                        provider=provider,
-                        model_name=model_name,
-                        system_prompt=system_prompt,
-                        user_prompt=user_prompt,
-                    )
-                    self.breakers.record_success(provider)
-                    completion_tokens = estimate_tokens(output)
-                    elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
-                    return ModelResponse(
-                        text=output,
-                        tier_used=tier,
-                        model_name=model_name,
-                        provider=provider,
-                        prompt_tokens=prompt_tokens,
-                        completion_tokens=completion_tokens,
-                        estimated_cost_usd=estimate_cost_usd(
-                            tier, prompt_tokens, completion_tokens
-                        ),
-                        latency_ms=elapsed_ms,
-                        fallback_used=(tier != requested_tier or retry_idx > 0),
-                        attempts=attempts,
-                    )
-                except Exception:
-                    self.breakers.record_failure(provider)
-                    if retry_idx < self.max_retries:
-                        await asyncio.sleep(0.05 * (2**retry_idx))
+        any_circuit_open = False
+        for p_idx, provider in enumerate(providers):
+            if not self.breakers.allow_request(provider):
+                any_circuit_open = True
+                continue
+            for tier in tier_chain:
+                model_name = self._model_name_for_tier(tier, provider)
+                for retry_idx in range(self.max_retries + 1):
+                    attempts += 1
+                    try:
+                        output = await self._call_live_provider(
+                            provider=provider,
+                            model_name=model_name,
+                            system_prompt=system_prompt,
+                            user_prompt=user_prompt,
+                        )
+                        self.breakers.record_success(provider)
+                        completion_tokens = estimate_tokens(output)
+                        elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
+                        return ModelResponse(
+                            text=output,
+                            tier_used=tier,
+                            model_name=model_name,
+                            provider=provider,
+                            prompt_tokens=prompt_tokens,
+                            completion_tokens=completion_tokens,
+                            estimated_cost_usd=estimate_cost_usd(
+                                tier, prompt_tokens, completion_tokens
+                            ),
+                            latency_ms=elapsed_ms,
+                            fallback_used=(p_idx > 0 or tier != requested_tier or retry_idx > 0),
+                            attempts=attempts,
+                        )
+                    except Exception:
+                        self.breakers.record_failure(provider)
+                        if retry_idx < self.max_retries:
+                            await asyncio.sleep(0.05 * (2**retry_idx))
 
         # Circuit-breaker fallback to deterministic local engine
         output = demo_fn()
         completion_tokens = estimate_tokens(output)
         elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
+        fallback_provider = (
+            "local-demo-circuit-open"
+            if any_circuit_open and attempts == 0
+            else "local-demo-fallback"
+        )
         return ModelResponse(
             text=output,
             tier_used="demo",
             model_name=self._model_name_for_tier("demo"),
-            provider="local-demo-fallback",
+            provider=fallback_provider,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             estimated_cost_usd=0.0,
             latency_ms=elapsed_ms,
             fallback_used=True,
-            attempts=attempts + 1,
+            attempts=attempts if attempts == 0 and any_circuit_open else attempts + 1,
         )

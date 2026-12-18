@@ -34,8 +34,8 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     groq_api_key: str = ""
 
-    fast_model: str = "gemini-2.0-flash"
-    reasoning_model: str = "gemini-2.5-pro"
+    fast_model: str = "gemini-3-flash-preview"
+    reasoning_model: str = "gemini-3-flash-preview"
     embedding_provider: str = "local"
 
     semantic_cache_enabled: bool = True

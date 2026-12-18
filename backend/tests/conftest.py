@@ -7,9 +7,20 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.config import get_settings
 from app.db.database import Base, create_engine, get_db
 from app.db.seed import seed_database
 from app.main import create_app
+
+
+@pytest.fixture(autouse=True)
+def _force_demo_mode(monkeypatch: pytest.MonkeyPatch):
+    """Keep tests deterministic and offline even when a local .env holds live API keys."""
+    monkeypatch.setenv("DEMO_MODE", "true")
+    monkeypatch.setenv("REQUIRE_AUTH", "false")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 @pytest.fixture
