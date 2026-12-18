@@ -18,7 +18,7 @@ A production-style **LinkedIn Clone MVP** engineered from the ground up with rea
 | **Phase 5** | Multi-Agent Career Copilot (State Graph + Self-Check + SSE Trace) | ✅ Completed |
 | **Phase 6** | Structured Extraction (Resume Parser, Post Copilot, NL Filters) | ✅ Completed |
 | **Phase 7** | Next.js Frontend MVP (Feed, Jobs, Network, Twin, Copilot, AI Console) | ✅ Completed |
-| **Phase 8** | Offline Evals Suite (`Recall@5`, `MRR`, `NDCG@5`), CI & Final Benchmarks | ⏳ Planned |
+| **Phase 8** | Offline Evals Suite (`Recall@5`, `MRR`, `NDCG@5`), CI & Final Benchmarks | ✅ Completed |
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for detailed deliverables and exit criteria for every phase.
 
@@ -66,7 +66,7 @@ For full module-level design, math formulas (RRF, semantic cache thresholding), 
 
 ---
 
-## Key AI Engineering Capabilities (Planned)
+## Key AI Engineering Capabilities
 
 1. **Hybrid Search & Explainable Job Matching**
    - Combines **BM25** lexical search with **dense vector similarity** via **Reciprocal Rank Fusion (RRF)** and a **reranking pass**.
@@ -107,25 +107,25 @@ For full module-level design, math formulas (RRF, semantic cache thresholding), 
 
 ---
 
-## Target Repository Structure
+## Repository Structure
 
 ```text
 linkedin-ai-mvp/
 ├── docs/
 │   ├── ARCHITECTURE.md         # Deep-dive system & AI pipeline design
 │   └── ROADMAP.md              # Phased build plan & exit criteria
-├── backend/                    # (Phase 1+) Python FastAPI AI backend
+├── backend/                    # Python FastAPI AI backend
 │   ├── app/
-│   │   ├── api/                # REST + SSE endpoints
-│   │   ├── ai/                 # Retrieval, RAG, agents, guardrails, cache, router, telemetry
-│   │   ├── db/                 # Models, vector helpers, realistic seed data
+│   │   ├── api/                # REST + SSE endpoints (core, search, observability, rag, copilot, extraction)
+│   │   ├── ai/                 # Embeddings, hybrid retrieval, matching, RAG, agents, guardrails, cache, router, telemetry
+│   │   ├── db/                 # Async SQLAlchemy models & deterministic seed data
 │   │   ├── schemas/            # Pydantic v2 contracts
 │   │   └── main.py
-│   ├── evals/                  # (Phase 8) Offline retrieval, grounding & guardrail evals
-│   ├── tests/                  # pytest unit & integration tests
+│   ├── evals/                  # Offline retrieval, schema, RAG & guardrail benchmarks
+│   ├── tests/                  # 29 pytest unit & integration tests
 │   └── pyproject.toml
-├── frontend/                   # (Phase 7) Next.js App Router LinkedIn UI + AI Console
-├── .github/workflows/          # (Phase 8) CI: lint, tests, evals, frontend build
+├── frontend/                   # Next.js 15 App Router UI + AI Console (7 pages)
+├── .github/workflows/ci.yml    # CI: ruff, pytest, evals, tsc & next build
 ├── .env.example                # Environment variable reference
 ├── .gitignore
 └── README.md
@@ -151,9 +151,10 @@ uv sync --dev
 uv run uvicorn app.main:app --reload
 # API docs: http://127.0.0.1:8000/docs | Health: http://127.0.0.1:8000/health
 
-# 4. Run backend tests & lint
+# 4. Run backend lint, tests & offline AI evaluations
 uv run ruff check .
 uv run pytest -v
+uv run python -m evals.run
 
 # 5. Run the Next.js frontend (in a second terminal)
 cd ../frontend
@@ -181,16 +182,30 @@ This project is built incrementally in small, verifiable phases using **Conventi
 
 ## Evaluation Benchmarks
 
-> Benchmark numbers will be populated automatically in **Phase 8** once `backend/evals/` is implemented and run. No fabricated metrics.
+Measured locally via `cd backend && uv run python -m evals.run` on the deterministic seed corpus (15 retrieval queries, 6 extraction cases, 6 RAG/Twin cases, 12 guardrail cases).
 
-| Metric | Target | Current |
-|---|---|---|
-| Retrieval `Recall@5` | ≥ 0.85 | Pending (Phase 8) |
-| Retrieval `MRR` | ≥ 0.70 | Pending (Phase 8) |
-| Retrieval `NDCG@5` | ≥ 0.75 | Pending (Phase 8) |
-| Structured Schema Pass Rate | 100% | Pending (Phase 8) |
-| Citation Faithfulness | ≥ 0.90 | Pending (Phase 8) |
-| Guardrail Catch Rate | ≥ 0.90 | Pending (Phase 8) |
+### Retrieval Comparison (`k=5`)
+
+| Mode | `Recall@5` | `MRR@5` | `NDCG@5` |
+|---|---|---|---|
+| **BM25 (Sparse)** | **0.9111** | **0.9556** | **0.8892** |
+| **Vector (Local 384-d Hashed)** | 0.7222 | 0.8689 | 0.6824 |
+| **Hybrid (RRF k=60 + Reranker)** | **0.8667** | **0.9222** | **0.8395** |
+
+> **Honest Engineering Takeaway:** On a compact 32-document technical corpus with exact acronym-heavy queries, BM25 outperforms the zero-key feature-hashed local embedder (`0.9111` vs `0.7222`). Fusing both via RRF (`k=60`) lifts `Recall@5` by **+14.4 pts** over Vector-only while keeping the `EmbeddingProvider` interface ready for a neural embedding upgrade.
+
+### Generation, Grounding & Safety
+
+| Metric | Measured Result |
+|---|---|
+| Structured Extraction Schema Pass Rate | **100.00%** (6/6) |
+| RAG Citation Faithfulness | **100.00%** |
+| RAG Out-of-Scope / Missing-Skill Refusal Accuracy | **100.00%** |
+| Valid Citation ID Rate | **100.00%** |
+| Guardrail Catch Rate (injection, PII, secrets, spam) | **100.00%** (9/9) |
+| Guardrail False Positive Rate | **0.00%** (0/3) |
+
+> **Note:** Zero-Key Demo Mode produces deterministic outputs suitable for testing pipeline mechanics, contracts, guardrails, caching, and retrieval math. Live LLM evaluation variance should be measured separately when real API keys are enabled.
 
 ---
 

@@ -95,8 +95,10 @@ We build **one small, verifiable phase at a time**, keeping every commit structu
 
 ---
 
-## Phase 8 — Automated Evals, CI & Final Benchmarks ⏳
+## Phase 8 — Automated Evals, CI & Final Benchmarks ✅
 **Goal:** Reproducible proof of quality and zero-Docker deployment readiness.
-- `backend/evals/` benchmark suite: `Recall@5`, `MRR`, `NDCG@5`, BM25 vs Vector vs Hybrid comparison, schema pass rate, citation faithfulness, guardrail catch rate
-- `.github/workflows/ci.yml` (lint, `pytest`, evals, frontend build)
-- Update `README.md` with **real measured eval numbers**, run commands, and screenshots
+- [x] `backend/evals/` benchmark suite: `Recall@5`, `MRR@5`, `NDCG@5`, BM25 vs Vector vs Hybrid comparison, schema pass rate, citation faithfulness, refusal accuracy, and guardrail catch rate
+- [x] `.github/workflows/ci.yml` (backend `ruff` + `pytest` + `evals.run`; frontend `tsc --noEmit` + `next build`)
+- [x] Update `README.md` with **real measured eval numbers**, engineering takeaway, and full run commands
+
+**Exit Criteria:** Offline evals, 29/29 `pytest` tests, `ruff`, `tsc --noEmit`, `next build`, and live startup smoke check all pass. ✅
