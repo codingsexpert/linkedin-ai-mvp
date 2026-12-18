@@ -20,10 +20,12 @@ jobs:
         run: uv sync --dev
       - name: Lint with ruff
         run: uv run ruff check .
+      - name: Verify Alembic migrations on clean SQLite
+        run: DATABASE_URL="sqlite+aiosqlite:///./data/ci_mig.db" uv run alembic upgrade head
       - name: Run pytest suite
         run: uv run pytest -v
-      - name: Run offline AI evaluation suite
-        run: uv run python -m evals.run
+      - name: Run offline AI evaluation suite with regression gates
+        run: uv run python -m evals.run --check-gates
 
   frontend:
     name: Frontend (Typecheck & Next.js Build)
