@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import (
+    auth,
     comments,
     connections,
     copilot,
@@ -18,6 +19,7 @@ from app.api import (
     search,
     users,
 )
+from app.api.middleware import RequestContextAndRateLimitMiddleware
 from app.config import get_settings
 from app.db.database import AsyncSessionLocal, init_db
 from app.db.seed import seed_database
@@ -50,8 +52,11 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Request-ID"],
     )
+    app.add_middleware(RequestContextAndRateLimitMiddleware)
     app.include_router(health.router)
+    app.include_router(auth.router)
     app.include_router(users.router)
     app.include_router(posts.router)
     app.include_router(comments.router)

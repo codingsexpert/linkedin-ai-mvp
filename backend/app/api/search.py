@@ -6,12 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.index_manager import get_index_manager
 from app.ai.matching import JobMatchResult, compute_job_match
 from app.ai.retrieval import (
     EntityType,
     RetrievalMode,
     SearchFilter,
-    build_retriever_from_db,
 )
 from app.db.database import get_db
 from app.db.models import Job, User
@@ -80,7 +80,6 @@ async def hybrid_search(
         parsed_types = raw_items  # type: ignore[assignment]
 
     start = time.perf_counter()
-    retriever = await build_retriever_from_db(db)
     filters = SearchFilter(
         entity_types=parsed_types,
         location=location,
@@ -88,7 +87,8 @@ async def hybrid_search(
         is_remote=is_remote,
         min_trust_score=min_trust_score,
     )
-    scored_docs = retriever.search(q, mode=mode, filters=filters, top_k=top_k)
+    index_manager = get_index_manager()
+    scored_docs = await index_manager.search_async(db, q, mode=mode, filters=filters, top_k=top_k)
     elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
 
     items = [
@@ -117,7 +117,7 @@ async def hybrid_search(
     return SearchResponse(
         query=q,
         mode=mode,
-        rrf_k=retriever.rrf_k,
+        rrf_k=60,
         total_results=len(items),
         latency_ms=elapsed_ms,
         results=items,

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.cache import get_semantic_cache
 from app.ai.guardrails import inspect_input
 from app.ai.telemetry import compute_metrics_summary, record_ai_trace
+from app.auth import Principal, require_roles
 from app.db.database import get_db
 from app.db.models import AIFeedback, AITrace
 from app.schemas.ai_core import (
@@ -121,6 +122,8 @@ async def submit_feedback(
 
 
 @router.post("/api/ai/cache/clear")
-async def clear_semantic_cache() -> dict[str, str]:
+async def clear_semantic_cache(
+    _: Principal | None = Depends(require_roles("recruiter", "admin")),
+) -> dict[str, str]:
     get_semantic_cache().clear()
     return {"status": "cleared"}

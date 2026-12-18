@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.index_manager import get_index_manager
 from app.db.database import get_db
 from app.db.models import User
 from app.schemas.core import UserCreate, UserRead, UserUpdate
@@ -52,6 +53,7 @@ async def create_user(payload: UserCreate, db: AsyncSession = Depends(get_db)) -
             detail="A user with that handle already exists",
         ) from exc
     await db.refresh(user)
+    get_index_manager().mark_dirty()
     return user
 
 
@@ -68,4 +70,5 @@ async def update_user(
         setattr(user, field, value)
     await db.commit()
     await db.refresh(user)
+    get_index_manager().mark_dirty()
     return user

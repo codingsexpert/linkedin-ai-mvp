@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.index_manager import get_index_manager
 from app.db.database import get_db
 from app.db.models import Job, User
 from app.schemas.core import JobCreate, JobRead
@@ -51,4 +52,5 @@ async def create_job(payload: JobCreate, db: AsyncSession = Depends(get_db)) -> 
     db.add(job)
     await db.commit()
     await db.refresh(job)
+    get_index_manager().mark_dirty()
     return job

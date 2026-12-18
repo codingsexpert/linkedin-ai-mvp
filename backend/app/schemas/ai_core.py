@@ -26,6 +26,7 @@ class TraceRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
+    request_id: str = ""
     endpoint: str
     model_tier: str
     model_name: str
@@ -70,3 +71,6 @@ class MetricsSummaryResponse(BaseModel):
     requests_by_endpoint: dict[str, int]
     feedback: dict[str, int]
     semantic_cache: dict[str, Any]
+    index_manager: dict[str, Any] = Field(default_factory=dict)
+    circuit_breakers: dict[str, Any] = Field(default_factory=dict)
+    prompt_versions: dict[str, str] = Field(default_factory=dict)
