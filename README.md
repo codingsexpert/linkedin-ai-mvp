@@ -11,7 +11,7 @@ A production-style **LinkedIn Clone MVP** engineered from the ground up with rea
 | Phase | Scope | Status |
 |---|---|---|
 | **Phase 0** | Repo foundation, structured README, architecture spec & roadmap | ✅ Completed |
-| **Phase 1** | Backend skeleton (FastAPI + Pydantic v2 + DB + realistic seed data) | ⏳ Planned |
+| **Phase 1** | Backend skeleton (FastAPI + Pydantic v2 + DB + realistic seed data) | ✅ Completed |
 | **Phase 2** | Hybrid Retrieval Engine (BM25 + Vector + RRF + Reranker) | ⏳ Planned |
 | **Phase 3** | AI Core (Model Router, Semantic Cache, Guardrails, Telemetry) | ⏳ Planned |
 | **Phase 4** | Grounded RAG ("Ask My Network") & Personal AI Career Twin | ⏳ Planned |
@@ -144,6 +144,16 @@ cd linkedin-ai-mvp
 
 # 2. Configure environment (works with blank API keys in Demo Mode)
 cp .env.example .env
+
+# 3. Run the FastAPI backend (zero Docker, auto-creates & seeds SQLite DB)
+cd backend
+uv sync --dev
+uv run uvicorn app.main:app --reload
+# API docs: http://127.0.0.1:8000/docs | Health: http://127.0.0.1:8000/health
+
+# 4. Run backend tests & lint
+uv run ruff check .
+uv run pytest -v
 ```
 
 ---

@@ -14,16 +14,16 @@ We build **one small, verifiable phase at a time**, keeping every commit structu
 
 ---
 
-## Phase 1 — Backend Core & Seed Data ⏳
+## Phase 1 — Backend Core & Seed Data ✅
 **Goal:** Working FastAPI backend with typed Pydantic contracts, async DB, realistic seed data, and core LinkedIn CRUD APIs.
-- `backend/pyproject.toml` managed with `uv`
-- Config module (`pydantic-settings`), async SQLAlchemy setup (SQLite default + Postgres compatible)
-- DB models: `users`, `connections`, `posts`, `comments`, `jobs`, `ai_traces`, `ai_feedback`
-- Rich deterministic seed script (realistic engineers, recruiters, posts, comments, jobs)
-- REST endpoints: `/health`, `/api/users`, `/api/posts`, `/api/comments`, `/api/jobs`, `/api/connections`
-- `pytest` tests for core endpoints
+- [x] `backend/pyproject.toml` managed with `uv`
+- [x] Config module (`pydantic-settings`), async SQLAlchemy setup (SQLite default + Postgres compatible)
+- [x] DB models: `users`, `connections`, `posts`, `comments`, `jobs`, `ai_traces`, `ai_feedback`
+- [x] Rich deterministic seed script (realistic engineers, recruiters, posts, comments, jobs)
+- [x] REST endpoints: `/health`, `/api/users`, `/api/posts`, `/api/comments`, `/api/jobs`, `/api/connections` (plus mutuals & BFS warm-intro path)
+- [x] `pytest` tests for core endpoints
 
-**Exit Criteria:** Backend starts cleanly, seeds DB, passes all `pytest` tests.
+**Exit Criteria:** Backend starts cleanly, seeds DB, passes all `pytest` tests. ✅
 
 ---
 
