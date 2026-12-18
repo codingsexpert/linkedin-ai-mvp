@@ -39,16 +39,16 @@ We build **one small, verifiable phase at a time**, keeping every commit structu
 
 ---
 
-## Phase 3 — AI Core Layer (Router, Cache, Guardrails, Telemetry) ⏳
+## Phase 3 — AI Core Layer (Router, Cache, Guardrails, Telemetry) ✅
 **Goal:** Production AI middleware before building high-level AI features.
-- Tiered Model Router (`fast`, `reasoning`, `demo`) with retries and fallbacks
-- Semantic Cache (embedding cosine threshold `≥ 0.92`) with hit/miss metrics
-- Guardrails: prompt-injection check, PII scrubber, spam/toxicity check
-- Telemetry logger persisting spans, tokens, latency, and estimated cost to `ai_traces`
-- `/api/metrics` & `/api/traces` endpoints + feedback endpoint (`👍 / 👎`)
-- Unit tests for cache hits, PII masking, injection detection, and router fallback
+- [x] Tiered Model Router (`fast`, `reasoning`, `demo`) with retries, cost accounting, and automatic fallback
+- [x] Semantic Cache (scope-isolated LRU + embedding cosine threshold `≥ 0.92`) with hit/miss & savings metrics
+- [x] Guardrails: prompt-injection detector, PII/API-key scrubber, spam/toxicity check, and claim verifier helper
+- [x] Telemetry logger persisting spans, tokens, latency, and estimated cost to `ai_traces`
+- [x] `/api/ai/guardrails/check`, `/api/metrics`, `/api/traces`, `/api/feedback`, and `/api/ai/cache/clear` endpoints
+- [x] Unit & integration tests for cache hits, PII masking, injection blocking, claim verifier, and router fallback
 
-**Exit Criteria:** All AI calls pass through guardrails, cache, router, and telemetry.
+**Exit Criteria:** All AI calls pass through guardrails, cache, router, and telemetry. ✅
 
 ---
 

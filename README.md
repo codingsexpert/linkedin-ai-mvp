@@ -13,7 +13,7 @@ A production-style **LinkedIn Clone MVP** engineered from the ground up with rea
 | **Phase 0** | Repo foundation, structured README, architecture spec & roadmap | ✅ Completed |
 | **Phase 1** | Backend skeleton (FastAPI + Pydantic v2 + DB + realistic seed data) | ✅ Completed |
 | **Phase 2** | Hybrid Retrieval Engine (BM25 + Vector + RRF + Reranker) | ✅ Completed |
-| **Phase 3** | AI Core (Model Router, Semantic Cache, Guardrails, Telemetry) | ⏳ Planned |
+| **Phase 3** | AI Core (Model Router, Semantic Cache, Guardrails, Telemetry) | ✅ Completed |
 | **Phase 4** | Grounded RAG ("Ask My Network") & Personal AI Career Twin | ⏳ Planned |
 | **Phase 5** | Multi-Agent Career Copilot (State Graph + Self-Check + SSE Trace) | ⏳ Planned |
 | **Phase 6** | Structured Extraction (Resume Parser, Post Copilot, NL Filters) | ⏳ Planned |
