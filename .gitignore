@@ -33,6 +33,8 @@ node_modules/
 frontend/.next/
 frontend/out/
 frontend/build/
+frontend/next-env.d.ts
+frontend/tsconfig.tsbuildinfo
 .turbo/
 npm-debug.log*
 yarn-debug.log*
