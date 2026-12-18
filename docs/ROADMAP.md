@@ -62,14 +62,14 @@ We build **one small, verifiable phase at a time**, keeping every commit structu
 
 ---
 
-## Phase 5 — Multi-Agent Career Copilot ⏳
+## Phase 5 — Multi-Agent Career Copilot ✅
 **Goal:** Stateful multi-agent workflow with self-correction loop and live SSE trace stream.
-- Nodes: `Intake → Retriever → Gap Analyzer → Roadmap Builder → Outreach Drafter → Claim Verifier`
-- Bounded retry loop (`max_retries=2`) when verifier flags ungrounded claims
-- `/api/ai/copilot` (JSON) and `/api/ai/copilot/stream` (SSE live node traces)
-- Tests validating full graph execution and self-check retry path
+- [x] Nodes: `Intake → Retriever → Gap Analyzer → Roadmap Builder → Outreach Drafter → Claim Verifier`
+- [x] Bounded retry loop (`max_retries=2`) when verifier flags ungrounded claims (includes demo toggle `simulate_ungrounded_first_draft`)
+- [x] `/api/ai/copilot` (JSON) and `/api/ai/copilot/stream` (SSE live node traces)
+- [x] Integration tests validating full graph execution, self-check retry loop, SSE events, and intake guardrail blocking
 
-**Exit Criteria:** Live step-by-step agent trace streams cleanly end-to-end.
+**Exit Criteria:** Live step-by-step agent trace streams cleanly end-to-end. ✅
 
 ---
 
