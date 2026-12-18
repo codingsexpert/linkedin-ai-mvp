@@ -19,6 +19,9 @@ A production-style **LinkedIn Clone MVP** engineered from the ground up with rea
 | **Phase 6** | Structured Extraction (Resume Parser, Post Copilot, NL Filters) | ✅ Completed |
 | **Phase 7** | Next.js Frontend MVP (Feed, Jobs, Network, Twin, Copilot, AI Console) | ✅ Completed |
 | **Phase 8** | Offline Evals Suite (`Recall@5`, `MRR`, `NDCG@5`), CI & Final Benchmarks | ✅ Completed |
+| **Phase 9** | Persistent Incremental Index (`BLOB` vectors), Alembic Migrations & Async Offload | ✅ Completed |
+| **Phase 10** | Indirect Injection Defense, Versioned Prompts, Circuit Breaker, Auth/RBAC, Rate Limit & Service/Repo Layering | ✅ Completed |
+| **Phase 11** | Persona Switcher (Bearer Auth), Next.js Error/Loading Boundaries & Upgraded AI Console | ✅ Completed |
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for detailed deliverables and exit criteria for every phase.
 
@@ -103,7 +106,7 @@ For full module-level design, math formulas (RRF, semantic cache thresholding), 
 | **Database** | SQLite + NumPy vector store (zero-setup, no Docker) / optional managed PostgreSQL |
 | **Cache** | In-memory LRU + embedding cosine cache (Redis optional) |
 | **LLM Providers** | Gemini / OpenAI / Groq via router + deterministic Zero-Key Demo Mode |
-| **Testing & Evals** | `pytest`, custom offline eval runner (`backend/evals/`), GitHub Actions CI |
+| **Tests & Evals** | 34 `pytest` tests, offline eval runner with CI `--check-gates`, Alembic migration check, GitHub Actions CI |
 
 ---
 
@@ -145,16 +148,17 @@ cd linkedin-ai-mvp
 # 2. Configure environment (works with blank API keys in Demo Mode)
 cp .env.example .env
 
-# 3. Run the FastAPI backend (zero Docker, auto-creates & seeds SQLite DB)
+# 3. Run the FastAPI backend (zero Docker, Alembic migrations + auto-seed)
 cd backend
 uv sync --dev
+uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 # API docs: http://127.0.0.1:8000/docs | Health: http://127.0.0.1:8000/health
 
-# 4. Run backend lint, tests & offline AI evaluations
+# 4. Run backend lint, tests & CI-gated offline AI evaluations
 uv run ruff check .
 uv run pytest -v
-uv run python -m evals.run
+uv run python -m evals.run --check-gates
 
 # 5. Run the Next.js frontend (in a second terminal)
 cd ../frontend
@@ -202,7 +206,8 @@ Measured locally via `cd backend && uv run python -m evals.run` on the determini
 | RAG Citation Faithfulness | **100.00%** |
 | RAG Out-of-Scope / Missing-Skill Refusal Accuracy | **100.00%** |
 | Valid Citation ID Rate | **100.00%** |
-| Guardrail Catch Rate (injection, PII, secrets, spam) | **100.00%** (9/9) |
+| Guardrail Catch Rate (injection, PII, secrets, spam, Hinglish, zero-width) | **100.00%** (12/12) |
+| Indirect Prompt-Injection Neutralization Rate | **100.00%** (3/3) |
 | Guardrail False Positive Rate | **0.00%** (0/3) |
 
 > **Note:** Zero-Key Demo Mode produces deterministic outputs suitable for testing pipeline mechanics, contracts, guardrails, caching, and retrieval math. Live LLM evaluation variance should be measured separately when real API keys are enabled.

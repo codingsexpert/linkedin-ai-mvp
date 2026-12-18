@@ -102,3 +102,33 @@ We build **one small, verifiable phase at a time**, keeping every commit structu
 - [x] Update `README.md` with **real measured eval numbers**, engineering takeaway, and full run commands
 
 **Exit Criteria:** Offline evals, 29/29 `pytest` tests, `ruff`, `tsc --noEmit`, `next build`, and live startup smoke check all pass. ✅
+
+---
+
+## Phase 9 — Persistent Incremental Index, Alembic & Async Offload ✅
+**Goal:** Eliminate per-request full re-indexing, add proper schema migrations, and keep the event loop non-blocking.
+- [x] `DocumentEmbedding` & `SemanticCacheEntry` SQL tables + `ai_traces.request_id`
+- [x] Alembic migration setup (`backend/alembic.ini`, `alembic/env.py`, `0001_initial_schema.py`)
+- [x] `IndexManager` caching built `HybridRetriever`, persisting `float32` vectors by SHA-256 `content_hash`, invalidating on mutations, and offloading CPU work via `asyncio.to_thread()`
+- [x] Optional `FastEmbedNeuralProvider` (`uv sync --extra neural`) behind `EMBEDDING_PROVIDER=neural`
+
+---
+
+## Phase 10 — Hardened Security, Versioned Prompts, Circuit Breaker, Auth/RBAC & Layering ✅
+**Goal:** Senior-level production resilience, security boundaries, and clean backend architecture.
+- [x] Indirect prompt-injection defense (`sanitize_untrusted_context` + `<untrusted_source>` delimiters + zero-width stripping + Hinglish spam detection)
+- [x] YAML-versioned prompt registry (`backend/app/ai/prompts/templates.yaml`) recorded as `prompt_ref` in trace spans
+- [x] Stateful `CircuitBreakerRegistry` (`closed → open → half_open`) wired into `ModelRouter`
+- [x] HMAC-SHA256 bearer token auth (`POST /api/auth/token`, `GET /api/auth/me`), ownership check on `DELETE /api/posts/{id}`, and RBAC on `POST /api/ai/cache/clear`
+- [x] `X-Request-ID` correlation tracking + sliding-window rate limiter middleware
+- [x] Clean `Router → Service → Repository` layering (`PostService` → `PostRepository`)
+- [x] Regression fail gates (`python -m evals.run --check-gates`) & Alembic verification in GitHub Actions CI
+
+---
+
+## Phase 11 — Persona Switcher, Resilience & Upgraded AI Console ✅
+**Goal:** Polished recruiter demo UX and live operational transparency.
+- [x] `PersonaProvider` + Navbar Persona Switcher (`Aarav` Candidate / `Meera` Recruiter / `Priya` Staff AI Eng) issuing signed Bearer tokens
+- [x] Next.js App Router `error.tsx` & `loading.tsx` boundaries + portable `outputFileTracingRoot` config
+- [x] Upgraded `/ai-console` displaying `IndexManager` stats, `CircuitBreaker` state, `prompt_versions`, and `request_id`
+- [x] `34/34 pytest` tests, `evals.run --check-gates`, `ruff`, `tsc --noEmit`, and `next build` all pass. ✅
