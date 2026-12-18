@@ -1,0 +1,103 @@
+# Phased Build Roadmap — LinkAI
+
+We build **one small, verifiable phase at a time**, keeping every commit structured and testable.
+
+---
+
+## Phase 0 — Foundation & Documentation ✅
+**Goal:** Establish repository hygiene, clear architecture spec, roadmap, and structured README.
+- [x] `.gitignore` (Python, Next.js, env files, caches, local DBs)
+- [x] `.env.example` (Zero-Key Demo Mode defaults + optional providers)
+- [x] `README.md` (status tracker, architecture diagram, stack, conventions)
+- [x] `docs/ARCHITECTURE.md` (module specs, RRF formula, agent graph, telemetry, eval plan)
+- [x] `docs/ROADMAP.md` (this file)
+
+---
+
+## Phase 1 — Backend Core & Seed Data ⏳
+**Goal:** Working FastAPI backend with typed Pydantic contracts, async DB, realistic seed data, and core LinkedIn CRUD APIs.
+- `backend/pyproject.toml` managed with `uv`
+- Config module (`pydantic-settings`), async SQLAlchemy setup (SQLite default + Postgres compatible)
+- DB models: `users`, `connections`, `posts`, `comments`, `jobs`, `ai_traces`, `ai_feedback`
+- Rich deterministic seed script (realistic engineers, recruiters, posts, comments, jobs)
+- REST endpoints: `/health`, `/api/users`, `/api/posts`, `/api/comments`, `/api/jobs`, `/api/connections`
+- `pytest` tests for core endpoints
+
+**Exit Criteria:** Backend starts cleanly, seeds DB, passes all `pytest` tests.
+
+---
+
+## Phase 2 — Hybrid Retrieval Engine & Job Matching ⏳
+**Goal:** Real sparse + dense retrieval with RRF fusion, reranking, and explainable scores.
+- BM25Okapi sparse index + normalized dense vector index (pluggable embedder)
+- Reciprocal Rank Fusion (`k=60`) + metadata filtering + reranker
+- Search endpoint returning score breakdown (`bm25`, `vector`, `rrf`, `rerank`)
+- Job ↔ Profile Match endpoint with % score, matched skills, missing skills, and explanation
+- Unit tests proving hybrid retrieval & filter behavior
+
+**Exit Criteria:** `/api/search` and `/api/jobs/{id}/match` return ranked, explainable results.
+
+---
+
+## Phase 3 — AI Core Layer (Router, Cache, Guardrails, Telemetry) ⏳
+**Goal:** Production AI middleware before building high-level AI features.
+- Tiered Model Router (`fast`, `reasoning`, `demo`) with retries and fallbacks
+- Semantic Cache (embedding cosine threshold `≥ 0.92`) with hit/miss metrics
+- Guardrails: prompt-injection check, PII scrubber, spam/toxicity check
+- Telemetry logger persisting spans, tokens, latency, and estimated cost to `ai_traces`
+- `/api/metrics` & `/api/traces` endpoints + feedback endpoint (`👍 / 👎`)
+- Unit tests for cache hits, PII masking, injection detection, and router fallback
+
+**Exit Criteria:** All AI calls pass through guardrails, cache, router, and telemetry.
+
+---
+
+## Phase 4 — Grounded RAG & AI Career Twin ⏳
+**Goal:** Citation-backed Q&A over platform data and single-profile AI Twin.
+- `/api/ai/ask-network` with inline citations (`[U1]`, `[P2]`, `[J3]`) and claim verifier
+- `/api/ai/twin/{user_id}` strictly scoped to one user's verified data (refuses unsupported claims)
+- Unit tests checking citation integrity and out-of-scope refusal
+
+**Exit Criteria:** Grounded responses with clickable source metadata and verifier flags.
+
+---
+
+## Phase 5 — Multi-Agent Career Copilot ⏳
+**Goal:** Stateful multi-agent workflow with self-correction loop and live SSE trace stream.
+- Nodes: `Intake → Retriever → Gap Analyzer → Roadmap Builder → Outreach Drafter → Claim Verifier`
+- Bounded retry loop (`max_retries=2`) when verifier flags ungrounded claims
+- `/api/ai/copilot` (JSON) and `/api/ai/copilot/stream` (SSE live node traces)
+- Tests validating full graph execution and self-check retry path
+
+**Exit Criteria:** Live step-by-step agent trace streams cleanly end-to-end.
+
+---
+
+## Phase 6 — Structured Extraction & Content Copilots ⏳
+**Goal:** High-value LinkedIn AI assistants powered by Pydantic-validated outputs.
+- Resume text/PDF → structured profile JSON auto-fill (`/api/ai/parse-resume`)
+- Natural-language recruiter query → structured filters + hybrid search (`/api/ai/recruiter-search`)
+- Smart Post Composer with tone options & auto-hashtags (`/api/ai/compose-post`)
+- Comment Thread Summarizer & Smart Replies (`/api/ai/summarize-thread`)
+- Auto-moderation + auto-tagging hook on post creation
+
+**Exit Criteria:** Every extraction endpoint returns strictly validated Pydantic payloads.
+
+---
+
+## Phase 7 — Next.js Frontend MVP & AI Console ⏳
+**Goal:** Clean, responsive LinkedIn-style interface showcasing every backend capability.
+- Pages: Feed (`/`), Hybrid Search (`/search`), Jobs & Match Scores (`/jobs`), Network & Graph (`/network`), Profile + AI Twin (`/profile/[id]`), Career Copilot w/ Live Trace (`/copilot`), AI Observability Console (`/ai-console`)
+- Real SSE trace visualization, citation chips, score breakdown drawers, guardrail badges, and feedback buttons
+- Responsive polish & error/loading states
+
+**Exit Criteria:** Full end-to-end user flow works smoothly with zero broken states.
+
+---
+
+## Phase 8 — Automated Evals, Docker Compose & CI ⏳
+**Goal:** Reproducible proof of quality and one-command deployment readiness.
+- `backend/evals/` benchmark suite: `Recall@5`, `MRR`, `NDCG@5`, BM25 vs Vector vs Hybrid comparison, schema pass rate, citation faithfulness, guardrail catch rate
+- `docker-compose.yml` (PostgreSQL + `pgvector`, Backend, Frontend)
+- `.github/workflows/ci.yml` (lint, `pytest`, evals, frontend build)
+- Update `README.md` with **real measured eval numbers** and final screenshots
