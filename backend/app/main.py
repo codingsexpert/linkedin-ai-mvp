@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import comments, connections, health, jobs, observability, posts, search, users
+from app.api import comments, connections, health, jobs, observability, posts, rag, search, users
 from app.config import get_settings
 from app.db.database import AsyncSessionLocal, init_db
 from app.db.seed import seed_database
@@ -47,6 +47,7 @@ def create_app() -> FastAPI:
     app.include_router(connections.router)
     app.include_router(search.router)
     app.include_router(observability.router)
+    app.include_router(rag.router)
     return app
 
 
