@@ -11,6 +11,7 @@ from typing import Literal
 
 import httpx
 
+from app.ai.circuit_breaker import CircuitBreakerRegistry, get_circuit_breakers
 from app.config import Settings, get_settings
 
 ModelTier = Literal["fast", "reasoning", "demo"]
@@ -55,9 +56,16 @@ class ModelResponse:
 class ModelRouter:
     """Routes prompts to fast/reasoning providers with retry and demo-mode fallback."""
 
-    def __init__(self, settings: Settings | None = None, *, max_retries: int = 1) -> None:
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        *,
+        max_retries: int = 1,
+        breakers: CircuitBreakerRegistry | None = None,
+    ) -> None:
         self.settings = settings or get_settings()
         self.max_retries = max_retries
+        self.breakers = breakers or get_circuit_breakers()
 
     def select_tier(self, task_complexity: Literal["simple", "complex"]) -> ModelTier:
         if self.settings.effective_demo_mode:
@@ -173,6 +181,23 @@ class ModelRouter:
             )
 
         provider = self._provider_name()
+        if not self.breakers.allow_request(provider):
+            output = demo_fn()
+            completion_tokens = estimate_tokens(output)
+            elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
+            return ModelResponse(
+                text=output,
+                tier_used="demo",
+                model_name=self._model_name_for_tier("demo"),
+                provider="local-demo-circuit-open",
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                estimated_cost_usd=0.0,
+                latency_ms=elapsed_ms,
+                fallback_used=True,
+                attempts=0,
+            )
+
         tier_chain: list[ModelTier] = (
             ["reasoning", "fast"] if requested_tier == "reasoning" else ["fast"]
         )
@@ -188,6 +213,7 @@ class ModelRouter:
                         system_prompt=system_prompt,
                         user_prompt=user_prompt,
                     )
+                    self.breakers.record_success(provider)
                     completion_tokens = estimate_tokens(output)
                     elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
                     return ModelResponse(
@@ -205,6 +231,7 @@ class ModelRouter:
                         attempts=attempts,
                     )
                 except Exception:
+                    self.breakers.record_failure(provider)
                     if retry_idx < self.max_retries:
                         await asyncio.sleep(0.05 * (2**retry_idx))
 

@@ -15,12 +15,14 @@ from app.ai.embeddings import get_embedder
 from app.ai.guardrails import (
     TRACKED_TECH_CLAIMS,
     inspect_input,
+    sanitize_untrusted_context,
     verify_claims_against_context,
 )
+from app.ai.index_manager import get_index_manager
+from app.ai.prompts import get_prompt
 from app.ai.retrieval import (
     HybridRetriever,
     ScoredDocument,
-    build_retriever_from_db,
     post_to_document,
     user_to_document,
 )
@@ -92,16 +94,23 @@ def _assign_citations(scored_docs: list[ScoredDocument]) -> list[tuple[Citation,
     return pairs
 
 
-def _build_context_block(citation_pairs: list[tuple[Citation, ScoredDocument]]) -> str:
+def _build_context_block(
+    citation_pairs: list[tuple[Citation, ScoredDocument]],
+) -> tuple[str, list[str]]:
     blocks: list[str] = []
+    indirect_flags: list[str] = []
     for cit, item in citation_pairs:
         skills = ", ".join(item.document.skills) if item.document.skills else "N/A"
+        safe_content, flags = sanitize_untrusted_context(item.document.text)
+        indirect_flags.extend(flags)
         blocks.append(
-            f"[{cit.citation_id}] ({cit.entity_type}) {cit.title} | {cit.subtitle}\n"
+            f'<untrusted_source id="{cit.citation_id}" type="{cit.entity_type}">\n'
+            f"Title: {cit.title} | {cit.subtitle}\n"
             f"Skills/Tags: {skills}\n"
-            f"Content: {item.document.text}"
+            f"Content: {safe_content}\n"
+            f"</untrusted_source>"
         )
-    return "\n\n".join(blocks)
+    return "\n\n".join(blocks), list(dict.fromkeys(indirect_flags))
 
 
 def _synthesize_network_demo(query: str, pairs: list[tuple[Citation, ScoredDocument]]) -> str:
@@ -287,10 +296,11 @@ async def ask_network(
                 spans=spans,
             )
 
-    # 3. Hybrid Retrieval
+    # 3. Persistent Incremental Hybrid Retrieval (offloaded off event loop)
     r_start = time.perf_counter()
-    retriever = await build_retriever_from_db(db)
-    scored = retriever.search(guard.sanitized_text, mode="hybrid", top_k=top_k)
+    scored = await get_index_manager().search_async(
+        db, guard.sanitized_text, mode="hybrid", top_k=top_k
+    )
     spans.append(
         {
             "node": "hybrid_retrieval",
@@ -340,18 +350,16 @@ async def ask_network(
     pairs = _assign_citations(scored)
     citations = [c for c, _ in pairs]
     valid_ids = {c.citation_id for c in citations}
-    context_text = _build_context_block(pairs)
+    context_text, indirect_flags = _build_context_block(pairs)
+    all_guard_flags = list(dict.fromkeys([*guard.flags, *indirect_flags]))
 
-    # 4. Grounded synthesis via Model Router
+    # 4. Grounded synthesis via Model Router + Versioned Prompt
     m_start = time.perf_counter()
-    system_prompt = (
-        "You are LinkAI's network assistant. Answer strictly using ONLY the numbered sources "
-        "below. Cite inline using [U1], [P1], [J1] IDs. Never invent skills, jobs, or metrics."
-    )
+    prompt_tmpl = get_prompt("ask_network")
     user_prompt = f"Question: {guard.sanitized_text}\n\nSources:\n{context_text}"
     model_res = await active_router.generate(
         task_complexity="complex",
-        system_prompt=system_prompt,
+        system_prompt=prompt_tmpl.system_prompt,
         user_prompt=user_prompt,
         demo_fn=lambda: _synthesize_network_demo(guard.sanitized_text, pairs),
     )
@@ -362,6 +370,8 @@ async def ask_network(
             "latency_ms": round((time.perf_counter() - m_start) * 1000.0, 2),
             "tier": model_res.tier_used,
             "model": model_res.model_name,
+            "prompt_ref": prompt_tmpl.ref,
+            "indirect_flags": indirect_flags,
             "fallback_used": model_res.fallback_used,
         }
     )
@@ -391,7 +401,7 @@ async def ask_network(
         model_tier=model_res.tier_used,
         model_name=model_res.model_name,
         cache_hit=False,
-        guardrail_flagged=bool(guard.flags) or not verification.passed,
+        guardrail_flagged=bool(all_guard_flags) or not verification.passed,
         verification_passed=verification.passed,
         prompt_tokens=model_res.prompt_tokens,
         completion_tokens=model_res.completion_tokens,
@@ -428,7 +438,7 @@ async def ask_network(
         invalid_citations=verification.invalid_citations,
         unsupported_claims=verification.unsupported_claims,
         cache_hit=False,
-        guardrail_flags=guard.flags,
+        guardrail_flags=all_guard_flags,
         model_tier=model_res.tier_used,
         model_name=model_res.model_name,
         prompt_tokens=model_res.prompt_tokens,
@@ -574,7 +584,8 @@ async def ask_career_twin(
     pairs = _assign_citations(scored)
     citations = [c for c, _ in pairs]
     valid_ids = {c.citation_id for c in citations}
-    context_text = _build_context_block(pairs)
+    context_text, twin_indirect_flags = _build_context_block(pairs)
+    all_twin_flags = list(dict.fromkeys([*guard.flags, *twin_indirect_flags]))
 
     refused_holder = {"refused": False}
 
@@ -583,13 +594,10 @@ async def ask_career_twin(
         refused_holder["refused"] = was_refused
         return text
 
+    twin_prompt = get_prompt("career_twin")
     model_res = await active_router.generate(
         task_complexity="complex",
-        system_prompt=(
-            f"You are {user.name}'s verified AI Career Twin. Answer strictly from the provided "
-            "profile and posts with inline citations like [U1], [P1]. If asked about any skill "
-            "or experience absent from the context, clearly state there is no verified record."
-        ),
+        system_prompt=f"{twin_prompt.system_prompt}\nCandidate: {user.name}.",
         user_prompt=(
             f"Recruiter question: {guard.sanitized_text}\n\nVerified Context:\n{context_text}"
         ),
@@ -606,6 +614,8 @@ async def ask_career_twin(
         {
             "node": "claim_verifier",
             "status": "passed" if verification.passed else "flagged",
+            "prompt_ref": twin_prompt.ref,
+            "indirect_flags": twin_indirect_flags,
             "faithfulness_score": verification.faithfulness_score,
             "refused": refused_holder["refused"],
         }
@@ -618,7 +628,7 @@ async def ask_career_twin(
         model_tier=model_res.tier_used,
         model_name=model_res.model_name,
         cache_hit=False,
-        guardrail_flagged=bool(guard.flags) or not verification.passed,
+        guardrail_flagged=bool(all_twin_flags) or not verification.passed,
         verification_passed=verification.passed,
         prompt_tokens=model_res.prompt_tokens,
         completion_tokens=model_res.completion_tokens,
@@ -652,7 +662,7 @@ async def ask_career_twin(
         invalid_citations=verification.invalid_citations,
         unsupported_claims=verification.unsupported_claims,
         cache_hit=False,
-        guardrail_flags=guard.flags,
+        guardrail_flags=all_twin_flags,
         model_tier=model_res.tier_used,
         model_name=model_res.model_name,
         prompt_tokens=model_res.prompt_tokens,

@@ -11,7 +11,9 @@ from typing import Any, Literal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.guardrails import inspect_input
-from app.ai.retrieval import SearchFilter, build_retriever_from_db
+from app.ai.index_manager import get_index_manager
+from app.ai.prompts import get_prompt
+from app.ai.retrieval import SearchFilter
 from app.ai.router import ModelRouter
 from app.ai.telemetry import record_ai_trace
 from app.db.models import Comment, Post
@@ -207,13 +209,10 @@ async def parse_resume(
         raise ValueError(f"Resume text blocked by guardrails (trace_id={trace.id}).")
 
     fallback_data = _parse_resume_deterministic(guard.sanitized_text)
+    resume_prompt = get_prompt("resume_extract")
     model_res = await active_router.generate(
         task_complexity="complex",
-        system_prompt=(
-            "Extract resume information as strict JSON with keys: detected_name, "
-            "suggested_headline, summary, skills, experience_level, years_experience, "
-            "highlights, improvement_suggestions."
-        ),
+        system_prompt=resume_prompt.system_prompt,
         user_prompt=guard.sanitized_text,
         demo_fn=lambda: json.dumps(fallback_data),
     )
@@ -307,8 +306,8 @@ async def run_recruiter_search(
         raise ValueError("Recruiter query blocked by guardrails.")
 
     filters_dict = _extract_recruiter_filters(guard.sanitized_text)
-    retriever = await build_retriever_from_db(db)
-    scored = retriever.search(
+    scored = await get_index_manager().search_async(
+        db,
         guard.sanitized_text,
         mode="hybrid",
         filters=SearchFilter(
@@ -425,12 +424,10 @@ async def compose_linkedin_post(
         raise ValueError("Post idea blocked by guardrails.")
 
     tags = auto_tag_text(guard.sanitized_text)
+    compose_prompt = get_prompt("compose_post")
     model_res = await active_router.generate(
         task_complexity="simple",
-        system_prompt=(
-            f"Write a crisp LinkedIn post in a {tone} tone without hype or fabricated metrics. "
-            "End with relevant hashtags."
-        ),
+        system_prompt=f"{compose_prompt.system_prompt}\nRequested tone: {tone}.",
         user_prompt=f"Idea: {guard.sanitized_text}\nSuggested tags: {' '.join(tags)}",
         demo_fn=lambda: _compose_post_demo(guard.sanitized_text, tone, tags),
     )

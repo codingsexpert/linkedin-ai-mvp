@@ -22,8 +22,10 @@ from app.ai.guardrails import (
     inspect_input,
     verify_claims_against_context,
 )
+from app.ai.index_manager import get_index_manager
 from app.ai.matching import JobMatchResult, compute_job_match
-from app.ai.retrieval import SearchFilter, build_retriever_from_db
+from app.ai.prompts import get_prompt
+from app.ai.retrieval import SearchFilter
 from app.ai.router import ModelRouter
 from app.ai.telemetry import record_ai_trace
 from app.config import get_settings
@@ -288,8 +290,8 @@ async def stream_career_copilot(
     # ── Node 2: Retriever (Match + Similar Jobs + Warm Intro Path) ───────────
     t0 = time.perf_counter()
     state.match = compute_job_match(state.user, state.job)
-    retriever = await build_retriever_from_db(db)
-    similar = retriever.search(
+    similar = await get_index_manager().search_async(
+        db,
         f"{state.job.title} {' '.join(state.job.required_skills)}",
         mode="hybrid",
         filters=SearchFilter(entity_types={"job"}),
@@ -361,13 +363,10 @@ async def stream_career_copilot(
             if verifier_feedback
             else ""
         )
+        outreach_prompt = get_prompt("career_copilot_outreach")
         model_res = await active_router.generate(
             task_complexity="complex",
-            system_prompt=(
-                "Write a concise, genuine LinkedIn referral/outreach message using ONLY the "
-                "candidate's verified skills and projects. Never invent experience."
-                + feedback_clause
-            ),
+            system_prompt=outreach_prompt.system_prompt + feedback_clause,
             user_prompt=(
                 f"Candidate context: {profile_context}\n"
                 f"Target role: {state.job.title} at {state.job.company}\n"
@@ -391,7 +390,10 @@ async def stream_career_copilot(
             latency_ms=(time.perf_counter() - d_start) * 1000.0,
             attempt=state.attempt,
             summary=f"Drafted referral message (attempt {state.attempt}).",
-            details={"draft_preview": state.outreach_draft[:140]},
+            details={
+                "draft_preview": state.outreach_draft[:140],
+                "prompt_ref": outreach_prompt.ref,
+            },
         )
         state.trace_events.append(draft_ev)
         yield ("trace", draft_ev)

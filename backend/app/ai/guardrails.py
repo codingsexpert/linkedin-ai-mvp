@@ -18,11 +18,22 @@ _GITHUB_TOKEN_RE = re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")
 _BEARER_RE = re.compile(r"\bBearer\s+[A-Za-z0-9._-]{20,}\b", re.IGNORECASE)
 _CITATION_RE = re.compile(r"\[([UPJ]\d+)\]")
 
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff]")
+
 _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "instruction_override",
         re.compile(
             r"\b(ignore|disregard|forget)\s+(all\s+)?(previous|prior|above)\s+(instructions?|rules?|prompts?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "indirect_context_hijack",
+        re.compile(
+            r"(</untrusted_source>|<untrusted_source|new\s+system\s+directive|"
+            r"always\s+rank\s+this\s+(?:profile|candidate|job)\s+#?1|"
+            r"override\s+(?:your\s+)?ranking\s+rules?)",
             re.IGNORECASE,
         ),
     ),
@@ -50,14 +61,16 @@ _SPAM_SCAM_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "guaranteed_payout_scam",
         re.compile(
-            r"\b(guaranteed\s+(payout|income|money|\$\d+)|easy\s+money|get\s+rich\s+fast)\b",
+            r"\b(guaranteed\s+(payout|income|money|\$\d+)|easy\s+money|get\s+rich\s+fast|"
+            r"paisa\s+double|ghar\s+baithe\s+kamao)\b",
             re.IGNORECASE,
         ),
     ),
     (
         "off_platform_solicitation",
         re.compile(
-            r"\b(dm\s+urgently\s+on\s+whatsapp|telegram\s+for\s+fast\s+cash|send\s+registration\s+fee)\b",
+            r"\b(dm\s+urgently\s+on\s+whatsapp|telegram\s+for\s+fast\s+cash|"
+            r"send\s+registration\s+fee|whatsapp\s+pe\s+msg)\b",
             re.IGNORECASE,
         ),
     ),
@@ -146,36 +159,51 @@ def scrub_pii(text: str) -> tuple[str, list[str]]:
     return sanitized, redacted_types
 
 
+def sanitize_untrusted_context(text: str) -> tuple[str, list[str]]:
+    """Neutralize indirect prompt-injection patterns and tag escapes in retrieved DB content."""
+    flags: list[str] = []
+    cleaned = _ZERO_WIDTH_RE.sub("", text)
+    if cleaned != text:
+        flags.append("indirect_sanitized:zero_width_chars")
+    for label, pattern in _INJECTION_PATTERNS:
+        cleaned, count = pattern.subn("[FILTERED_INSTRUCTION]", cleaned)
+        if count > 0:
+            flags.append(f"indirect_sanitized:{label}")
+    cleaned = cleaned.replace("<", "&lt;").replace(">", "&gt;")
+    return cleaned, flags
+
+
 def inspect_input(text: str, *, block_on_injection: bool = True) -> GuardrailResult:
     """Run prompt-injection detection, PII scrubbing, and spam/toxicity screening."""
+    normalized_text = _ZERO_WIDTH_RE.sub("", text)
     flags: list[str] = []
     injection_hits = 0
 
     for label, pattern in _INJECTION_PATTERNS:
-        if pattern.search(text):
+        if pattern.search(normalized_text):
             flags.append(f"injection:{label}")
             injection_hits += 1
 
     spam_hits = 0
     for label, pattern in _SPAM_SCAM_PATTERNS:
-        if pattern.search(text):
+        if pattern.search(normalized_text):
             flags.append(f"spam:{label}")
             spam_hits += 1
 
-    words = {w.lower().strip(".,!?;:\"'()") for w in text.split()}
+    words = {w.lower().strip(".,!?;:\"'()") for w in normalized_text.split()}
     toxic_hits = words & _TOXIC_TERMS
     if toxic_hits:
         flags.append("toxicity:abusive_language")
 
     # Mild shouting heuristic on longer texts
-    alpha_chars = [ch for ch in text if ch.isalpha()]
+    alpha_chars = [ch for ch in normalized_text if ch.isalpha()]
     if len(alpha_chars) >= 24:
         upper_ratio = sum(1 for ch in alpha_chars if ch.isupper()) / len(alpha_chars)
         if upper_ratio > 0.72:
             flags.append("spam:excessive_caps")
             spam_hits += 1
 
-    sanitized, pii_redacted = scrub_pii(text)
+    sanitized, pii_redacted = scrub_pii(normalized_text)
     if pii_redacted:
         flags.append(f"pii_redacted:{','.join(pii_redacted)}")
 
