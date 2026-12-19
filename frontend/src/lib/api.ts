@@ -75,6 +75,13 @@ export const api = {
       experience: { title: string; company: string; duration: string; highlights: string[] }[];
       education: { degree: string; institution: string; year: string }[];
       projects: { name: string; summary: string; tech: string[] }[];
+      certifications: {
+        title: string;
+        issuer: string;
+        issue_date: string;
+        credential_id?: string;
+        credential_url?: string;
+      }[];
     }>
   ) =>
     request<User>(`/api/users/${encodeURIComponent(userId)}`, {
@@ -142,10 +149,28 @@ export const api = {
     const qs = sp.toString();
     return request<Post[]>(qs ? `/api/posts?${qs}` : "/api/posts");
   },
-  createPost: (author_id: string, content: string, tags: string[] = []) =>
+  createPost: (author_id: string, content: string, tags: string[] = [], image_url = "") =>
     request<Post>("/api/posts", {
       method: "POST",
-      body: JSON.stringify({ author_id, content, tags }),
+      body: JSON.stringify({ author_id, content, tags, image_url }),
+    }),
+  updatePost: (
+    postId: string,
+    payload: { content?: string; tags?: string[]; image_url?: string },
+    actorId?: string
+  ) => {
+    const qs = actorId ? `?actor_id=${encodeURIComponent(actorId)}` : "";
+    return request<Post>(`/api/posts/${encodeURIComponent(postId)}${qs}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+  deletePost: (postId: string) =>
+    fetch(`${API_BASE}/api/posts/${encodeURIComponent(postId)}`, {
+      method: "DELETE",
+      headers: currentAuthToken ? { Authorization: `Bearer ${currentAuthToken}` } : undefined,
+    }).then((res) => {
+      if (!res.ok) throw new Error(`Delete failed (${res.status})`);
     }),
   likePost: (postId: string, user_id?: string) =>
     request<Post>(`/api/posts/${postId}/like`, {

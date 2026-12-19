@@ -10,7 +10,7 @@ from app.ai.index_manager import get_index_manager
 from app.auth import Principal
 from app.db.models import Connection, Post
 from app.repositories.core_repo import PostRepository
-from app.schemas.core import PostCreate, PostRead, UserSummary
+from app.schemas.core import PostCreate, PostRead, PostUpdate, UserSummary
 from app.services.notification_service import create_notification
 
 
@@ -19,6 +19,7 @@ def _serialize_post(post: Post, comments_count: int, *, liked_by_me: bool = Fals
         id=post.id,
         author_id=post.author_id,
         content=post.content,
+        image_url=post.image_url or "",
         tags=post.tags,
         likes_count=post.likes_count,
         shares_count=post.shares_count,
@@ -121,6 +122,7 @@ class PostService:
         post = Post(
             author_id=payload.author_id,
             content=guard.sanitized_text.strip(),
+            image_url=payload.image_url or "",
             tags=cleaned_tags,
             moderation_status="flagged" if guard.flags else "approved",
             moderation_flags=guard.flags,
@@ -177,6 +179,34 @@ class PostService:
             )
         counts = await self.repo.get_comment_counts([post_id])
         liked_ids = await self.repo.get_liked_post_ids([post_id], user_id)
+        return _serialize_post(post, counts.get(post_id, 0), liked_by_me=(post_id in liked_ids))
+
+    async def update_post(
+        self,
+        post_id: str,
+        payload: PostUpdate,
+        *,
+        actor_id: str | None = None,
+    ) -> PostRead | None:
+        post = await self.repo.get_by_id(post_id)
+        if not post:
+            return None
+        if actor_id and actor_id != post.author_id:
+            raise PermissionError("You can only edit your own posts")
+        if payload.content is not None:
+            guard = inspect_input(payload.content, block_on_injection=False)
+            post.content = guard.sanitized_text.strip()
+            post.moderation_status = "flagged" if guard.flags else "approved"
+            post.moderation_flags = guard.flags
+        if payload.tags is not None:
+            post.tags = [t if t.startswith("#") else f"#{t}" for t in payload.tags if t.strip()]
+        if payload.image_url is not None:
+            post.image_url = payload.image_url
+        await self.repo.db.commit()
+        await self.repo.db.refresh(post)
+        get_index_manager().mark_dirty()
+        counts = await self.repo.get_comment_counts([post_id])
+        liked_ids = await self.repo.get_liked_post_ids([post_id], actor_id)
         return _serialize_post(post, counts.get(post_id, 0), liked_by_me=(post_id in liked_ids))
 
     async def delete_post(self, post_id: str, *, principal: Principal | None = None) -> bool:

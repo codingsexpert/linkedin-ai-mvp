@@ -30,6 +30,7 @@ class UserBase(BaseModel):
     experience: list[dict[str, Any]] = Field(default_factory=list)
     education: list[dict[str, Any]] = Field(default_factory=list)
     projects: list[dict[str, Any]] = Field(default_factory=list)
+    certifications: list[dict[str, Any]] = Field(default_factory=list)
     github_url: str = ""
     verified_builder: bool = False
     avatar_url: str = ""
@@ -53,6 +54,7 @@ class UserUpdate(BaseModel):
     experience: list[dict[str, Any]] | None = None
     education: list[dict[str, Any]] | None = None
     projects: list[dict[str, Any]] | None = None
+    certifications: list[dict[str, Any]] | None = None
     github_url: str | None = None
     avatar_url: str | None = None
     cover_url: str | None = None
@@ -100,6 +102,13 @@ class PostCreate(BaseModel):
     author_id: str
     content: str = Field(..., min_length=1, max_length=4000)
     tags: list[str] = Field(default_factory=list)
+    image_url: str = ""
+
+
+class PostUpdate(BaseModel):
+    content: str | None = Field(default=None, min_length=1, max_length=4000)
+    tags: list[str] | None = None
+    image_url: str | None = None
 
 
 class PostRead(BaseModel):
@@ -108,6 +117,7 @@ class PostRead(BaseModel):
     id: str
     author_id: str
     content: str
+    image_url: str = ""
     tags: list[str]
     likes_count: int
     shares_count: int

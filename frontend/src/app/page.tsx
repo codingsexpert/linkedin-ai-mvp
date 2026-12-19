@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -15,11 +15,13 @@ import {
   MessageSquare,
   MoreHorizontal,
   Newspaper,
+  Pencil,
   Repeat2,
   Send,
   ShieldAlert,
   Sparkles,
   ThumbsUp,
+  Trash2,
   Users,
   Video,
   X,
@@ -72,9 +74,65 @@ function formatShortAge(iso: string): string {
   return `${Math.floor(diffHrs / 24)}d`;
 }
 
+function extractMentionQuery(text: string): string | null {
+  const m = text.match(/(?:^|\s)@([a-zA-Z0-9_.\s]{0,24})$/);
+  if (!m) return null;
+  // Don't keep suggesting if user added two spaces
+  if (m[1].includes("  ")) return null;
+  return m[1].toLowerCase();
+}
+
+function insertMention(text: string, userName: string): string {
+  return text.replace(/(?:^|\s)@[a-zA-Z0-9_.\s]{0,24}$/, (match) => {
+    const lead = match.startsWith(" ") ? " " : "";
+    return `${lead}@${userName} `;
+  });
+}
+
+function renderTextWithMentions(text: string, users: User[]) {
+  if (!text.includes("@")) return text;
+  const sorted = [...users].sort((a, b) => b.name.length - a.name.length);
+  const parts: (string | ReactNode)[] = [];
+  let remaining = text;
+  let keyIdx = 0;
+
+  while (remaining.length > 0) {
+    const atIdx = remaining.indexOf("@");
+    if (atIdx === -1) {
+      parts.push(remaining);
+      break;
+    }
+    if (atIdx > 0) {
+      parts.push(remaining.slice(0, atIdx));
+      remaining = remaining.slice(atIdx);
+    }
+    const matched = sorted.find((u) =>
+      remaining.toLowerCase().startsWith(`@${u.name.toLowerCase()}`)
+    );
+    if (matched) {
+      const label = remaining.slice(0, matched.name.length + 1);
+      parts.push(
+        <Link
+          key={`m-${keyIdx++}`}
+          href={`/profile/${matched.id}`}
+          className="font-semibold text-[#0a66c2] hover:underline"
+        >
+          {label}
+        </Link>
+      );
+      remaining = remaining.slice(matched.name.length + 1);
+    } else {
+      parts.push("@");
+      remaining = remaining.slice(1);
+    }
+  }
+  return parts;
+}
+
 export default function FeedPage() {
   const { personaId, personaLabel } = usePersona();
   const [activeUser, setActiveUser] = useState<User | null>(null);
+  const [allUsers, setAllUsers] = useState<User[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
   const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -94,9 +152,18 @@ export default function FeedPage() {
   // Composer drawer state
   const [composerOpen, setComposerOpen] = useState(false);
   const [draft, setDraft] = useState("");
+  const [draftImage, setDraftImage] = useState("");
   const [tone, setTone] = useState<Tone>("professional");
   const [composing, setComposing] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const postFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Post 3-dots menu, edit & repost state
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  const [editPostText, setEditPostText] = useState("");
+  const [savingEditId, setSavingEditId] = useState<string | null>(null);
+  const [repostingIds, setRepostingIds] = useState<Record<string, boolean>>({});
 
   // Comments & thread summary state
   const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
@@ -110,10 +177,15 @@ export default function FeedPage() {
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([api.getUser(personaId), api.getMetrics().catch(() => null)])
-      .then(([user, m]) => {
+    Promise.all([
+      api.getUser(personaId),
+      api.getUsers().catch(() => [] as User[]),
+      api.getMetrics().catch(() => null),
+    ])
+      .then(([user, uList, m]) => {
         if (!mounted) return;
         setActiveUser(user);
+        setAllUsers(uList);
         if (m) setMetrics(m);
       })
       .catch(() => {});
@@ -200,19 +272,74 @@ export default function FeedPage() {
     }
   }
 
+  function handlePostImageSelect(file: File | null) {
+    if (!file) return;
+    if (file.size > 3 * 1024 * 1024) {
+      setError("Please select an image smaller than 3MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") setDraftImage(reader.result);
+    };
+    reader.readAsDataURL(file);
+  }
+
   async function handlePublish() {
-    if (!draft.trim()) return;
+    if (!draft.trim() && !draftImage) return;
     setPublishing(true);
     setError("");
     try {
-      const created = await api.createPost(personaId, draft.trim(), []);
+      const created = await api.createPost(personaId, draft.trim() || "Shared a photo", [], draftImage);
       setPosts((prev) => [created, ...prev]);
       setDraft("");
+      setDraftImage("");
       setComposerOpen(false);
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setPublishing(false);
+    }
+  }
+
+  async function handleSavePostEdit(postId: string) {
+    if (!editPostText.trim()) return;
+    setSavingEditId(postId);
+    setError("");
+    try {
+      const updated = await api.updatePost(postId, { content: editPostText.trim() }, personaId);
+      setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)));
+      setEditingPostId(null);
+      setEditPostText("");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSavingEditId(null);
+    }
+  }
+
+  async function handleDeletePost(postId: string) {
+    setOpenMenuId(null);
+    setError("");
+    try {
+      await api.deletePost(postId);
+      setPosts((prev) => prev.filter((p) => p.id !== postId));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  async function handleRepost(postId: string) {
+    if (repostingIds[postId]) return;
+    setRepostingIds((prev) => ({ ...prev, [postId]: true }));
+    setError("");
+    try {
+      const updated = await api.repostPost(postId, personaId);
+      setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setRepostingIds((prev) => ({ ...prev, [postId]: false }));
     }
   }
 
@@ -413,9 +540,8 @@ export default function FeedPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setDraft("Sharing our LinkAI architecture diagram with guardrails and offline evals");
-                  setTone("professional");
                   setComposerOpen(true);
+                  window.setTimeout(() => postFileInputRef.current?.click(), 50);
                 }}
                 className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-[#f4f2ee]"
               >
@@ -437,7 +563,7 @@ export default function FeedPage() {
           ) : (
             <div className="space-y-2.5 pt-1 border-t border-[#dfdedb]">
               <div className="flex items-center justify-between text-[11px] text-black/55">
-                <span>AI Composer (auto-tags & PII-scrubbed on publish)</span>
+                <span>AI Composer (type @ to tag people · attach image · auto-tags)</span>
                 <button
                   type="button"
                   onClick={() => setComposerOpen(false)}
@@ -446,15 +572,73 @@ export default function FeedPage() {
                   Close
                 </button>
               </div>
-              <textarea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                rows={4}
-                placeholder="Write a rough idea and click AI Draft to polish it with Groq / Gemini..."
-                className="w-full rounded-lg border border-black/20 px-3 py-2 text-[14px] focus:outline-none focus:border-[#0a66c2] resize-y"
-              />
+              <div className="relative">
+                <textarea
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  rows={4}
+                  placeholder="Share an update, type @ to mention someone, or click AI Draft..."
+                  className="w-full rounded-lg border border-black/20 px-3 py-2 text-[14px] focus:outline-none focus:border-[#0a66c2] resize-y"
+                />
+                {(() => {
+                  const mq = extractMentionQuery(draft);
+                  if (mq === null) return null;
+                  const matches = allUsers
+                    .filter((u) => u.name.toLowerCase().includes(mq) || u.handle.toLowerCase().includes(mq))
+                    .slice(0, 5);
+                  if (matches.length === 0) return null;
+                  return (
+                    <div className="absolute left-0 right-0 top-full mt-1 card shadow-xl py-1 z-40 max-h-52 overflow-y-auto">
+                      {matches.map((u) => (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => setDraft((prev) => insertMention(prev, u.name))}
+                          className="w-full px-3 py-2 text-left hover:bg-[#edf3f8] flex items-center gap-2.5 text-xs"
+                        >
+                          <Avatar name={u.name} src={u.avatar_url} size="sm" />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-black/90 truncate">{u.name}</p>
+                            <p className="text-[11px] text-black/55 truncate">{u.headline}</p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+              {draftImage && (
+                <div className="relative rounded-lg overflow-hidden border border-[#dfdedb]">
+                  <img src={draftImage} alt="Preview" className="w-full max-h-64 object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setDraftImage("")}
+                    aria-label="Remove image"
+                    className="absolute top-2 right-2 h-7 w-7 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-black"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
+                  <input
+                    ref={postFileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      handlePostImageSelect(e.target.files?.[0] ?? null);
+                      e.target.value = "";
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => postFileInputRef.current?.click()}
+                    className="px-2.5 py-1.5 rounded-full border border-black/20 text-xs font-medium inline-flex items-center gap-1 hover:bg-[#f4f2ee]"
+                  >
+                    <ImageIcon className="h-3.5 w-3.5 text-[#378fe9]" /> Photo
+                  </button>
                   <select
                     value={tone}
                     onChange={(e) => setTone(e.target.value as Tone)}
@@ -479,7 +663,7 @@ export default function FeedPage() {
                 <button
                   type="button"
                   onClick={() => void handlePublish()}
-                  disabled={publishing || !draft.trim()}
+                  disabled={publishing || (!draft.trim() && !draftImage)}
                   className="btn-primary px-4 py-1.5 text-xs"
                 >
                   {publishing ? "Posting..." : "Post"}
@@ -519,7 +703,7 @@ export default function FeedPage() {
             const isFollowing = !!followingIds[post.author_id];
 
             return (
-              <article key={post.id} className="card overflow-hidden">
+              <article key={post.id} className="card">
                 {/* Social proof strip */}
                 <div className="px-3.5 py-2 border-b border-[#dfdedb]/70 flex items-center justify-between text-[12px] text-black/60">
                   <span className="truncate">
@@ -532,8 +716,51 @@ export default function FeedPage() {
                       <span>Suggested post from your network</span>
                     )}
                   </span>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <MoreHorizontal className="h-4 w-4" />
+                  <div className="flex items-center gap-2 shrink-0 relative">
+                    <button
+                      type="button"
+                      onClick={() => setOpenMenuId((cur) => (cur === post.id ? null : post.id))}
+                      aria-label="Post options"
+                      className="p-1 rounded-full hover:bg-[#f4f2ee] hover:text-black"
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </button>
+                    {openMenuId === post.id && (
+                      <div className="absolute right-0 top-7 w-[180px] card shadow-xl py-1.5 text-[12px] z-40">
+                        {post.author_id === personaId && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setEditingPostId(post.id);
+                                setEditPostText(post.content);
+                              }}
+                              className="w-full text-left px-3 py-2 hover:bg-[#f4f2ee] flex items-center gap-2 text-black/85"
+                            >
+                              <Pencil className="h-3.5 w-3.5" /> Edit post
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeletePost(post.id)}
+                              className="w-full text-left px-3 py-2 hover:bg-[#fff1f2] flex items-center gap-2 text-[#be123c]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" /> Delete post
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuId(null);
+                            setDismissedIds((prev) => ({ ...prev, [post.id]: true }));
+                          }}
+                          className="w-full text-left px-3 py-2 hover:bg-[#f4f2ee] flex items-center gap-2 text-black/75"
+                        >
+                          <X className="h-3.5 w-3.5" /> Hide post
+                        </button>
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={() => setDismissedIds((prev) => ({ ...prev, [post.id]: true }))}
@@ -549,7 +776,11 @@ export default function FeedPage() {
                   {/* Author row */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2.5 min-w-0">
-                      <Avatar name={post.author?.name ?? "User"} size="md" />
+                      <Avatar
+                        name={post.author?.name ?? "User"}
+                        src={post.author?.avatar_url}
+                        size="md"
+                      />
                       <div className="min-w-0">
                         <Link
                           href={`/profile/${post.author_id}`}
@@ -586,10 +817,51 @@ export default function FeedPage() {
                     </button>
                   </div>
 
-                  {/* Body copy */}
-                  <p className="text-[14px] leading-[1.45] text-black/90 whitespace-pre-wrap">
-                    {post.content}
-                  </p>
+                  {/* Body copy (editable inline for own posts, @mentions clickable!) */}
+                  {editingPostId === post.id ? (
+                    <div className="space-y-2">
+                      <textarea
+                        rows={3}
+                        value={editPostText}
+                        onChange={(e) => setEditPostText(e.target.value)}
+                        className="w-full rounded-lg border border-[#0a66c2] px-3 py-2 text-[14px] focus:outline-none"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingPostId(null);
+                            setEditPostText("");
+                          }}
+                          className="px-3 py-1 rounded-full text-xs font-semibold text-black/65 hover:bg-[#f4f2ee]"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleSavePostEdit(post.id)}
+                          disabled={savingEditId === post.id || !editPostText.trim()}
+                          className="btn-primary px-4 py-1 text-xs"
+                        >
+                          {savingEditId === post.id ? "Saving..." : "Save"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-[14px] leading-[1.45] text-black/90 whitespace-pre-wrap">
+                      {renderTextWithMentions(post.content, allUsers)}
+                    </p>
+                  )}
+
+                  {post.image_url && (
+                    <div className="rounded-lg overflow-hidden border border-[#dfdedb]">
+                      <img
+                        src={post.image_url}
+                        alt="Post attachment"
+                        className="w-full max-h-[460px] object-cover"
+                      />
+                    </div>
+                  )}
 
                   {post.tags.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
@@ -630,8 +902,8 @@ export default function FeedPage() {
                     </button>
                   </div>
 
-                  {/* LinkedIn 4-button action bar */}
-                  <div className="pt-1 border-t border-[#dfdedb] grid grid-cols-4 gap-1 text-[13px] font-semibold text-black/65">
+                  {/* LinkedIn 5-button action bar (Like, Comment, Repost, AI Sum, Send) */}
+                  <div className="pt-1 border-t border-[#dfdedb] grid grid-cols-5 gap-1 text-[12px] sm:text-[13px] font-semibold text-black/65">
                     <button
                       type="button"
                       onClick={() => void handleLike(post.id)}
@@ -644,7 +916,9 @@ export default function FeedPage() {
                         className="h-4 w-4"
                         fill={post.liked_by_me ? "currentColor" : "none"}
                       />
-                      <span>{post.liked_by_me ? "Liked" : "Like"}</span>
+                      <span className="hidden sm:inline">
+                        {post.liked_by_me ? "Liked" : "Like"}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -652,7 +926,18 @@ export default function FeedPage() {
                       className="flex items-center justify-center gap-1.5 py-2.5 rounded-md hover:bg-[#f4f2ee]"
                     >
                       <MessageSquare className="h-4 w-4" />
-                      <span>Comment</span>
+                      <span className="hidden sm:inline">Comment</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleRepost(post.id)}
+                      disabled={!!repostingIds[post.id]}
+                      className="flex items-center justify-center gap-1.5 py-2.5 rounded-md hover:bg-[#edf3f8] hover:text-[#0a66c2] disabled:opacity-60"
+                    >
+                      <Repeat2 className="h-4 w-4" />
+                      <span className="hidden sm:inline">
+                        {repostingIds[post.id] ? "..." : "Repost"}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -662,7 +947,7 @@ export default function FeedPage() {
                     >
                       <Sparkles className="h-4 w-4" />
                       <span className="hidden sm:inline">
-                        {summarizingId === post.id ? "Working..." : "AI Sum"}
+                        {summarizingId === post.id ? "..." : "AI Sum"}
                       </span>
                     </button>
                     <Link
@@ -706,11 +991,11 @@ export default function FeedPage() {
                     </div>
                   )}
 
-                  {/* Comments */}
+                  {/* Comments with @mention autocomplete */}
                   {isOpen && (
                     <div className="space-y-2.5 pt-1">
-                      <div className="flex gap-2 items-center">
-                        <Avatar name={personaLabel} size="sm" />
+                      <div className="relative flex gap-2 items-center">
+                        <Avatar name={personaLabel} src={activeUser?.avatar_url} size="sm" />
                         <input
                           type="text"
                           value={commentInput[post.id] ?? ""}
@@ -720,7 +1005,7 @@ export default function FeedPage() {
                           onKeyDown={(e) => {
                             if (e.key === "Enter") void handleAddComment(post.id);
                           }}
-                          placeholder="Add a comment..."
+                          placeholder="Add a comment (type @ to mention)..."
                           className="flex-1 rounded-full border border-black/25 px-3.5 py-1.5 text-xs focus:outline-none focus:border-[#0a66c2]"
                         />
                         <button
@@ -730,15 +1015,60 @@ export default function FeedPage() {
                         >
                           Post
                         </button>
+                        {(() => {
+                          const cmq = extractMentionQuery(commentInput[post.id] ?? "");
+                          if (cmq === null) return null;
+                          const matches = allUsers
+                            .filter(
+                              (u) =>
+                                u.name.toLowerCase().includes(cmq) ||
+                                u.handle.toLowerCase().includes(cmq)
+                            )
+                            .slice(0, 5);
+                          if (matches.length === 0) return null;
+                          return (
+                            <div className="absolute left-10 right-14 top-full mt-1 card shadow-xl py-1 z-40 max-h-48 overflow-y-auto">
+                              {matches.map((u) => (
+                                <button
+                                  key={u.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setCommentInput((prev) => ({
+                                      ...prev,
+                                      [post.id]: insertMention(prev[post.id] ?? "", u.name),
+                                    }))
+                                  }
+                                  className="w-full px-3 py-1.5 text-left hover:bg-[#edf3f8] flex items-center gap-2 text-xs"
+                                >
+                                  <Avatar name={u.name} src={u.avatar_url} size="sm" />
+                                  <span className="font-semibold text-black/90 truncate">
+                                    {u.name}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          );
+                        })()}
                       </div>
                       {comments.map((comment) => (
                         <div key={comment.id} className="flex gap-2 items-start">
-                          <Avatar name={comment.author?.name ?? "User"} size="sm" />
+                          <Link href={`/profile/${comment.author_id}`}>
+                            <Avatar
+                              name={comment.author?.name ?? "User"}
+                              src={comment.author?.avatar_url}
+                              size="sm"
+                            />
+                          </Link>
                           <div className="bg-[#f4f2ee] rounded-lg px-3 py-2 text-xs flex-1">
-                            <p className="font-semibold text-black/90">
+                            <Link
+                              href={`/profile/${comment.author_id}`}
+                              className="font-semibold text-black/90 hover:text-[#0a66c2] hover:underline"
+                            >
                               {comment.author?.name ?? comment.author_id}
+                            </Link>
+                            <p className="text-black/80 mt-0.5">
+                              {renderTextWithMentions(comment.content, allUsers)}
                             </p>
-                            <p className="text-black/80 mt-0.5">{comment.content}</p>
                           </div>
                         </div>
                       ))}

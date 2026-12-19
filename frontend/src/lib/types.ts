@@ -29,6 +29,14 @@ export interface UserProject {
   tech: string[];
 }
 
+export interface UserCertification {
+  title: string;
+  issuer: string;
+  issue_date: string;
+  credential_id?: string;
+  credential_url?: string;
+}
+
 export interface User extends UserSummary {
   bio: string;
   role_type: string;
@@ -39,6 +47,7 @@ export interface User extends UserSummary {
   experience: UserExperience[];
   education: UserEducation[];
   projects: UserProject[];
+  certifications?: UserCertification[];
   github_url: string;
   cover_url?: string;
   created_at: string;
@@ -63,6 +72,7 @@ export interface Post {
   id: string;
   author_id: string;
   content: string;
+  image_url?: string;
   tags: string[];
   likes_count: number;
   shares_count: number;

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
   ArrowRight,
+  Award,
   Ban,
   Bell,
   BellOff,
@@ -21,11 +22,13 @@ import {
   MessageSquare,
   MoreHorizontal,
   Pencil,
+  Plus,
   Route,
   Send,
   ShieldAlert,
   Sparkles,
   ThumbsUp,
+  Trash2,
   UserMinus,
   UserPlus,
   X,
@@ -85,6 +88,14 @@ export default function ProfilePage() {
   const [contactOpen, setContactOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [connectedMenuOpen, setConnectedMenuOpen] = useState(false);
+  const [certModalOpen, setCertModalOpen] = useState(false);
+  const [certTitle, setCertTitle] = useState("");
+  const [certIssuer, setCertIssuer] = useState("");
+  const [certDate, setCertDate] = useState("");
+  const [certCredId, setCertCredId] = useState("");
+  const [certCredUrl, setCertCredUrl] = useState("");
+  const [savingCert, setSavingCert] = useState(false);
   const [connectingId, setConnectingId] = useState<string | null>(null);
   const [likingIds, setLikingIds] = useState<Record<string, boolean>>({});
   const [followedIds, setFollowedIds] = useState<Record<string, boolean>>({});
@@ -368,6 +379,69 @@ export default function ProfilePage() {
     reader.readAsDataURL(file);
   }
 
+  async function handleCoverUpload(file: File | null) {
+    if (!file || !user || !isSelf) return;
+    if (file.size > 3 * 1024 * 1024) {
+      showToast("Please choose a banner image smaller than 3MB");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) return;
+      try {
+        const updated = await api.updateUser(user.id, { cover_url: dataUrl });
+        setUser(updated);
+        showToast("Cover banner updated!");
+      } catch (err) {
+        showToast((err as Error).message);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleAddCertification() {
+    if (!user || !isSelf || !certTitle.trim() || !certIssuer.trim()) return;
+    setSavingCert(true);
+    try {
+      const next = [
+        ...(user.certifications ?? []),
+        {
+          title: certTitle.trim(),
+          issuer: certIssuer.trim(),
+          issue_date: certDate.trim() || "2026",
+          credential_id: certCredId.trim() || undefined,
+          credential_url: certCredUrl.trim() || undefined,
+        },
+      ];
+      const updated = await api.updateUser(user.id, { certifications: next });
+      setUser(updated);
+      setCertTitle("");
+      setCertIssuer("");
+      setCertDate("");
+      setCertCredId("");
+      setCertCredUrl("");
+      setCertModalOpen(false);
+      showToast("Certification added!");
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setSavingCert(false);
+    }
+  }
+
+  async function handleDeleteCertification(index: number) {
+    if (!user || !isSelf) return;
+    const next = (user.certifications ?? []).filter((_, idx) => idx !== index);
+    try {
+      const updated = await api.updateUser(user.id, { certifications: next });
+      setUser(updated);
+      showToast("Certification removed");
+    } catch (err) {
+      showToast((err as Error).message);
+    }
+  }
+
   async function handleToggleOpenToWork() {
     if (!user || !isSelf) return;
     try {
@@ -520,49 +594,72 @@ export default function ProfilePage() {
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-6 items-start">
         {/* ── Left Main Profile Column ─────────────────────────────────────── */}
         <div className="space-y-2.5 min-w-0">
-          {/* 1. Hero Profile Card (Exact LinkedIn Screenshot Silhouette) */}
-          <section className="card overflow-hidden">
+          {/* 1. Hero Profile Card (No overflow-hidden on card so 3-dots & Connected menus pop out!) */}
+          <section className="card">
             {/* Cover Banner */}
-            <div className="h-[196px] bg-gradient-to-br from-[#a9c2c9] via-[#bfd2d9] to-[#d9e5e8] relative">
+            <div className="h-[196px] rounded-t-lg overflow-hidden bg-gradient-to-br from-[#a9c2c9] via-[#bfd2d9] to-[#d9e5e8] relative">
+              {user.cover_url && (
+                <img
+                  src={user.cover_url}
+                  alt="Profile banner"
+                  className="w-full h-full object-cover"
+                />
+              )}
               {isSelf && (
-                <button
-                  type="button"
-                  onClick={() => setEditOpen(true)}
-                  aria-label="Edit profile"
-                  className="absolute top-4 right-4 h-9 w-9 rounded-full bg-white text-[#0a66c2] shadow flex items-center justify-center hover:bg-[#edf3f8]"
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
+                <div className="absolute top-4 right-4 flex items-center gap-2">
+                  <label
+                    title="Change cover banner"
+                    className="h-9 px-3 rounded-full bg-white/95 text-[#0a66c2] shadow flex items-center gap-1.5 text-xs font-semibold hover:bg-[#edf3f8] cursor-pointer"
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Change banner</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(e) => void handleCoverUpload(e.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setEditOpen(true)}
+                    aria-label="Edit profile"
+                    className="h-9 w-9 rounded-full bg-white/95 text-[#0a66c2] shadow flex items-center justify-center hover:bg-[#edf3f8]"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                </div>
               )}
             </div>
 
             <div className="px-6 pb-6">
               {/* Avatar + right bell toggle */}
               <div className="flex items-end justify-between -mt-[86px] mb-3 relative z-10">
-                <div className="relative rounded-full ring-4 ring-white overflow-hidden bg-white shadow-sm group">
-                  {user.avatar_url ? (
-                    <img
-                      src={user.avatar_url}
-                      alt={user.name}
-                      className="h-[144px] w-[144px] object-cover rounded-full"
-                    />
-                  ) : (
-                    <div className="h-[144px] w-[144px] flex items-center justify-center rounded-full bg-[#0a66c2] text-white text-[44px] font-bold select-none">
-                      {user.name
-                        .split(/\s+/)
-                        .map((p) => p[0])
-                        .slice(0, 2)
-                        .join("")
-                        .toUpperCase()}
-                    </div>
-                  )}
+                <div className="relative">
+                  <div className="rounded-full ring-4 ring-white overflow-hidden bg-white shadow-sm">
+                    {user.avatar_url ? (
+                      <img
+                        src={user.avatar_url}
+                        alt={user.name}
+                        className="h-[144px] w-[144px] object-cover rounded-full"
+                      />
+                    ) : (
+                      <div className="h-[144px] w-[144px] flex items-center justify-center rounded-full bg-[#0a66c2] text-white text-[44px] font-bold select-none">
+                        {user.name
+                          .split(/\s+/)
+                          .map((p) => p[0])
+                          .slice(0, 2)
+                          .join("")
+                          .toUpperCase()}
+                      </div>
+                    )}
+                  </div>
                   {isSelf && (
                     <label
                       title="Change profile photo"
-                      className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white text-xs font-semibold cursor-pointer"
+                      className="absolute bottom-2 right-2 h-9 w-9 rounded-full bg-white text-[#0a66c2] border border-black/15 shadow-md flex items-center justify-center hover:bg-[#edf3f8] cursor-pointer"
                     >
-                      <Camera className="h-5 w-5 mb-1" />
-                      Change photo
+                      <Camera className="h-4 w-4" />
                       <input
                         type="file"
                         accept="image/*"
@@ -711,13 +808,34 @@ export default function ProfilePage() {
                       <Send className="h-3.5 w-3.5" /> Message
                     </Link>
                     {isConnected ? (
-                      <button
-                        type="button"
-                        disabled
-                        className="px-4 py-1.5 rounded-full text-[14px] font-semibold inline-flex items-center gap-1.5 border border-black/25 bg-[#f4f2ee] text-black/65"
-                      >
-                        <Check className="h-4 w-4" /> Connected
-                      </button>
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConnectedMenuOpen((v) => !v);
+                            setMoreOpen(false);
+                          }}
+                          disabled={connectingId === user.id}
+                          className="px-4 py-1.5 rounded-full text-[14px] font-semibold inline-flex items-center gap-1.5 border border-black/30 bg-[#f4f2ee] text-black/80 hover:bg-[#e8e6e1]"
+                        >
+                          <Check className="h-4 w-4" />
+                          {connectingId === user.id ? "Removing..." : "Connected"}
+                        </button>
+                        {connectedMenuOpen && (
+                          <div className="absolute left-0 top-11 w-[210px] card shadow-xl py-1.5 text-[13px] z-40">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConnectedMenuOpen(false);
+                                void handleRemoveConnection(user.id);
+                              }}
+                              className="w-full text-left px-3.5 py-2 hover:bg-[#fff1f2] flex items-center gap-2 text-[#be123c] font-medium"
+                            >
+                              <UserMinus className="h-4 w-4" /> Remove connection
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     ) : incomingConnId ? (
                       <>
                         <button
@@ -763,14 +881,17 @@ export default function ProfilePage() {
                     <div className="relative">
                       <button
                         type="button"
-                        onClick={() => setMoreOpen((v) => !v)}
+                        onClick={() => {
+                          setMoreOpen((v) => !v);
+                          setConnectedMenuOpen(false);
+                        }}
                         aria-label="More actions"
                         className="h-9 w-9 rounded-full border border-black/45 flex items-center justify-center text-black/75 hover:bg-[#f4f2ee]"
                       >
                         <MoreHorizontal className="h-4 w-4" />
                       </button>
                       {moreOpen && (
-                        <div className="absolute left-0 top-11 w-[220px] card shadow-lg py-1.5 text-[13px] z-30">
+                        <div className="absolute left-0 top-11 w-[220px] card shadow-xl py-1.5 text-[13px] z-40">
                           <button
                             type="button"
                             onClick={handleCopyLink}
@@ -954,6 +1075,13 @@ export default function ProfilePage() {
                           <p className="text-[13px] text-black/85 leading-snug line-clamp-4">
                             {post.content}
                           </p>
+                          {post.image_url && (
+                            <img
+                              src={post.image_url}
+                              alt="Post attachment"
+                              className="w-full max-h-48 object-cover rounded-md border border-[#dfdedb]"
+                            />
+                          )}
                           <div className="flex flex-wrap gap-1">
                             {post.tags.slice(0, 3).map((tag) => (
                               <span key={tag} className="text-[11px] font-medium text-[#0a66c2]">
@@ -1091,6 +1219,69 @@ export default function ProfilePage() {
                   </div>
                 ))}
               </div>
+            </section>
+          )}
+
+          {/* 5.5. Licenses & Certifications Card */}
+          {(isSelf || (user.certifications && user.certifications.length > 0)) && (
+            <section className="card p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[20px] font-semibold text-black/90">
+                  Licenses &amp; certifications
+                </h2>
+                {isSelf && (
+                  <button
+                    type="button"
+                    onClick={() => setCertModalOpen(true)}
+                    className="btn-secondary px-3 py-1 text-xs inline-flex items-center gap-1"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add
+                  </button>
+                )}
+              </div>
+              {(!user.certifications || user.certifications.length === 0) ? (
+                <p className="text-[13px] text-black/55">
+                  No licenses or certifications added yet. Click &ldquo;Add&rdquo; to showcase yours.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#dfdedb]">
+                  {user.certifications.map((cert, idx) => (
+                    <div key={idx} className="flex items-start gap-3 pt-3 first:pt-0">
+                      <span className="h-12 w-12 rounded-[4px] bg-[#edf3f8] text-[#0a66c2] flex items-center justify-center shrink-0">
+                        <Award className="h-5 w-5" />
+                      </span>
+                      <div className="flex-1 min-w-0 text-[13px]">
+                        <p className="text-[15px] font-semibold text-black/90">{cert.title}</p>
+                        <p className="text-black/80">{cert.issuer}</p>
+                        <p className="text-black/55 text-[12px]">
+                          Issued {cert.issue_date}
+                          {cert.credential_id ? ` · Credential ID ${cert.credential_id}` : ""}
+                        </p>
+                        {cert.credential_url && (
+                          <a
+                            href={cert.credential_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-block mt-1 text-[12px] font-semibold text-[#0a66c2] hover:underline"
+                          >
+                            Show credential ↗
+                          </a>
+                        )}
+                      </div>
+                      {isSelf && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteCertification(idx)}
+                          title="Delete certification"
+                          className="p-1.5 rounded-full text-black/45 hover:text-[#be123c] hover:bg-[#fff1f2]"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
           )}
 
@@ -1321,6 +1512,86 @@ export default function ProfilePage() {
           )}
         </aside>
       </div>
+
+      {/* ── Add Certification Modal ────────────────────────────────────────── */}
+      {certModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div className="card w-full max-w-md p-5 space-y-3.5 shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#dfdedb] pb-3">
+              <h2 className="text-[18px] font-semibold">Add license or certification</h2>
+              <button type="button" onClick={() => setCertModalOpen(false)}>
+                <X className="h-5 w-5 text-black/60" />
+              </button>
+            </div>
+            <div className="space-y-3 text-[13px]">
+              <label className="block space-y-1">
+                <span className="font-semibold text-black/75">Name *</span>
+                <input
+                  value={certTitle}
+                  onChange={(e) => setCertTitle(e.target.value)}
+                  placeholder="Ex: Deep Learning Specialization"
+                  className="w-full rounded border border-black/25 px-3 py-1.5"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-semibold text-black/75">Issuing organization *</span>
+                <input
+                  value={certIssuer}
+                  onChange={(e) => setCertIssuer(e.target.value)}
+                  placeholder="Ex: Coursera / AWS / Google"
+                  className="w-full rounded border border-black/25 px-3 py-1.5"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="font-semibold text-black/75">Issue date</span>
+                  <input
+                    value={certDate}
+                    onChange={(e) => setCertDate(e.target.value)}
+                    placeholder="Ex: Dec 2026"
+                    className="w-full rounded border border-black/25 px-3 py-1.5"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="font-semibold text-black/75">Credential ID</span>
+                  <input
+                    value={certCredId}
+                    onChange={(e) => setCertCredId(e.target.value)}
+                    placeholder="Optional"
+                    className="w-full rounded border border-black/25 px-3 py-1.5"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className="font-semibold text-black/75">Credential URL</span>
+                <input
+                  value={certCredUrl}
+                  onChange={(e) => setCertCredUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full rounded border border-black/25 px-3 py-1.5"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#dfdedb]">
+              <button
+                type="button"
+                onClick={() => setCertModalOpen(false)}
+                className="px-4 py-1.5 rounded-full text-xs font-semibold text-black/65 hover:bg-[#f4f2ee]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleAddCertification()}
+                disabled={savingCert || !certTitle.trim() || !certIssuer.trim()}
+                className="btn-primary px-5 py-1.5 text-xs"
+              >
+                {savingCert ? "Saving..." : "Save"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Contact Info Modal ─────────────────────────────────────────────── */}
       {contactOpen && (

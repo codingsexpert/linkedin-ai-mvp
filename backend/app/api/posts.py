@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import Principal, get_current_principal
 from app.db.database import get_db
 from app.repositories.core_repo import PostRepository
-from app.schemas.core import LikeToggleRequest, PostCreate, PostRead
+from app.schemas.core import LikeToggleRequest, PostCreate, PostRead, PostUpdate
 from app.services.post_service import PostService
 
 router = APIRouter(prefix="/api/posts", tags=["posts"])
@@ -105,6 +105,24 @@ async def repost_post(
     if not post:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
     return post
+
+
+@router.patch("/{post_id}", response_model=PostRead)
+async def update_post(
+    post_id: str,
+    payload: PostUpdate,
+    actor_id: str | None = Query(default=None),
+    principal: Principal | None = Depends(get_current_principal),
+    svc: PostService = Depends(_service),
+) -> PostRead:
+    owner_id = principal.user_id if principal is not None else actor_id
+    try:
+        updated = await svc.update_post(post_id, payload, actor_id=owner_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    if not updated:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
+    return updated
 
 
 @router.delete("/{post_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -49,6 +49,7 @@ class User(Base):
     experience: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     education: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     projects: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    certifications: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     github_url: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     verified_builder: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     email: Mapped[str] = mapped_column(String(160), default="", nullable=False, index=True)
@@ -95,6 +96,7 @@ class Post(Base):
         String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    image_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
     tags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     likes_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     shares_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
