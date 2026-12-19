@@ -14,7 +14,15 @@ from app.schemas.core import PostCreate, PostRead, PostUpdate, UserSummary
 from app.services.notification_service import create_notification
 
 
-def _serialize_post(post: Post, comments_count: int, *, liked_by_me: bool = False) -> PostRead:
+def _serialize_post(
+    post: Post,
+    comments_count: int,
+    *,
+    liked_by_me: bool = False,
+    my_reaction: str | None = None,
+    reaction_counts: dict[str, int] | None = None,
+    known_reactor: dict | None = None,
+) -> PostRead:
     return PostRead(
         id=post.id,
         author_id=post.author_id,
@@ -29,7 +37,20 @@ def _serialize_post(post: Post, comments_count: int, *, liked_by_me: bool = Fals
         author=UserSummary.model_validate(post.author) if post.author else None,
         comments_count=comments_count,
         liked_by_me=liked_by_me,
+        my_reaction=my_reaction,
+        reaction_counts=reaction_counts or {},
+        known_reactor=known_reactor,
     )
+
+
+_REACTION_VERB = {
+    "like": "likes this",
+    "celebrate": "celebrates this",
+    "support": "supports this",
+    "love": "loves this",
+    "insightful": "finds this insightful",
+    "funny": "finds this funny",
+}
 
 
 class PostService:
@@ -37,6 +58,136 @@ class PostService:
 
     def __init__(self, repo: PostRepository) -> None:
         self.repo = repo
+
+    async def _connected_ids(self, viewer_id: str | None) -> set[str]:
+        if not viewer_id:
+            return set()
+        conn_rows = list(
+            (
+                await self.repo.db.scalars(
+                    select(Connection).where(
+                        Connection.status == "accepted",
+                        or_(
+                            Connection.user_a_id == viewer_id,
+                            Connection.user_b_id == viewer_id,
+                        ),
+                    )
+                )
+            ).all()
+        )
+        return {row.user_b_id if row.user_a_id == viewer_id else row.user_a_id for row in conn_rows}
+
+    async def _enrich_posts(
+        self, page: list[Post], viewer_id: str | None, connected_ids: set[str] | None = None
+    ) -> list[PostRead]:
+        post_ids = [p.id for p in page]
+        counts = await self.repo.get_comment_counts(post_ids)
+        reaction_rows = await self.repo.get_reactions_for_posts(post_ids)
+        c_ids = connected_ids if connected_ids is not None else await self._connected_ids(viewer_id)
+
+        by_post: dict[str, list[tuple]] = {}
+        for lk, user in reaction_rows:
+            by_post.setdefault(lk.post_id, []).append((lk, user))
+
+        results: list[PostRead] = []
+        for post in page:
+            rows = by_post.get(post.id, [])
+            r_counts: dict[str, int] = {}
+            my_reaction: str | None = None
+            known_conn_reactor: dict | None = None
+            any_other_reactor: dict | None = None
+            for lk, user in rows:
+                r_counts[lk.reaction_type] = r_counts.get(lk.reaction_type, 0) + 1
+                if viewer_id and lk.user_id == viewer_id:
+                    my_reaction = lk.reaction_type
+                else:
+                    info = {
+                        "user_id": user.id,
+                        "name": user.name,
+                        "avatar_url": user.avatar_url or "",
+                        "reaction_type": lk.reaction_type,
+                    }
+                    if lk.user_id in c_ids and known_conn_reactor is None:
+                        known_conn_reactor = info
+                    elif any_other_reactor is None:
+                        any_other_reactor = info
+            results.append(
+                _serialize_post(
+                    post,
+                    counts.get(post.id, 0),
+                    liked_by_me=(my_reaction is not None),
+                    my_reaction=my_reaction,
+                    reaction_counts=r_counts,
+                    known_reactor=known_conn_reactor or any_other_reactor,
+                )
+            )
+        return results
+
+    async def _connected_ids(self, viewer_id: str | None) -> set[str]:
+        if not viewer_id:
+            return set()
+        conn_rows = list(
+            (
+                await self.repo.db.scalars(
+                    select(Connection).where(
+                        Connection.status == "accepted",
+                        or_(
+                            Connection.user_a_id == viewer_id,
+                            Connection.user_b_id == viewer_id,
+                        ),
+                    )
+                )
+            ).all()
+        )
+        return {
+            row.user_b_id if row.user_a_id == viewer_id else row.user_a_id for row in conn_rows
+        }
+
+    async def _enrich_posts(
+        self, page: list[Post], viewer_id: str | None, connected_ids: set[str] | None = None
+    ) -> list[PostRead]:
+        post_ids = [p.id for p in page]
+        counts = await self.repo.get_comment_counts(post_ids)
+        reaction_rows = await self.repo.get_reactions_for_posts(post_ids)
+        c_ids = connected_ids if connected_ids is not None else await self._connected_ids(viewer_id)
+
+        by_post: dict[str, list[tuple]] = {}
+        for lk, user in reaction_rows:
+            by_post.setdefault(lk.post_id, []).append((lk, user))
+
+        results: list[PostRead] = []
+        for post in page:
+            rows = by_post.get(post.id, [])
+            r_counts: dict[str, int] = {}
+            my_reaction: str | None = None
+            known_conn_reactor: dict | None = None
+            any_other_reactor: dict | None = None
+            for lk, user in rows:
+                r_counts[lk.reaction_type] = r_counts.get(lk.reaction_type, 0) + 1
+                if viewer_id and lk.user_id == viewer_id:
+                    my_reaction = lk.reaction_type
+                else:
+                    info = {
+                        "user_id": user.id,
+                        "name": user.name,
+                        "avatar_url": user.avatar_url or "",
+                        "reaction_type": lk.reaction_type,
+                    }
+                    if lk.user_id in c_ids and known_conn_reactor is None:
+                        known_conn_reactor = info
+                    elif any_other_reactor is None:
+                        any_other_reactor = info
+            results.append(
+                _serialize_post(
+                    post,
+                    counts.get(post.id, 0),
+                    liked_by_me=(my_reaction is not None),
+                    my_reaction=my_reaction,
+                    reaction_counts=r_counts,
+                    known_reactor=known_conn_reactor or any_other_reactor,
+                )
+            )
+        return results
 
     async def list_posts(
         self,
@@ -54,23 +205,8 @@ class PostService:
             normalized = tag.lower().lstrip("#")
             items = [p for p in items if any(t.lower().lstrip("#") == normalized for t in p.tags)]
 
+        connected_ids = await self._connected_ids(viewer_id)
         if feed_mode == "network" and viewer_id:
-            conn_rows = list(
-                (
-                    await self.repo.db.scalars(
-                        select(Connection).where(
-                            Connection.status == "accepted",
-                            or_(
-                                Connection.user_a_id == viewer_id,
-                                Connection.user_b_id == viewer_id,
-                            ),
-                        )
-                    )
-                ).all()
-            )
-            connected_ids = {
-                row.user_b_id if row.user_a_id == viewer_id else row.user_a_id for row in conn_rows
-            }
             items = [p for p in items if p.author_id in connected_ids]
         elif feed_mode == "for_you" and viewer_id and sort == "top":
             viewer = await self.repo.get_author(viewer_id)
@@ -93,21 +229,13 @@ class PostService:
             )
 
         page = items[offset : offset + limit]
-        post_ids = [p.id for p in page]
-        counts = await self.repo.get_comment_counts(post_ids)
-        liked_ids = await self.repo.get_liked_post_ids(post_ids, viewer_id)
-        return [
-            _serialize_post(post, counts.get(post.id, 0), liked_by_me=(post.id in liked_ids))
-            for post in page
-        ]
+        return await self._enrich_posts(page, viewer_id, connected_ids=connected_ids)
 
     async def get_post(self, post_id: str, *, viewer_id: str | None = None) -> PostRead | None:
         post = await self.repo.get_by_id(post_id)
         if not post:
             return None
-        counts = await self.repo.get_comment_counts([post_id])
-        liked_ids = await self.repo.get_liked_post_ids([post_id], viewer_id)
-        return _serialize_post(post, counts.get(post_id, 0), liked_by_me=(post_id in liked_ids))
+        return (await self._enrich_posts([post], viewer_id))[0]
 
     async def create_post(self, payload: PostCreate) -> PostRead:
         author = await self.repo.get_author(payload.author_id)
@@ -132,28 +260,48 @@ class PostService:
         get_index_manager().mark_dirty()
         return _serialize_post(created, 0, liked_by_me=False)
 
-    async def toggle_like(self, post_id: str, *, user_id: str) -> PostRead | None:
+    async def toggle_like(
+        self, post_id: str, *, user_id: str, reaction_type: str = "like"
+    ) -> PostRead | None:
         post = await self.repo.get_by_id(post_id)
         if not post:
             return None
         actor = await self.repo.get_author(user_id)
         if not actor:
             raise LookupError("User not found")
-        updated, liked = await self.repo.toggle_like(post, user_id)
+        updated, liked, _ = await self.repo.toggle_like(post, user_id, reaction_type)
         if liked and post.author_id != user_id:
+            verb = _REACTION_VERB.get(reaction_type, "reacted to")
             await create_notification(
                 self.repo.db,
                 recipient_id=post.author_id,
                 actor_id=user_id,
                 kind="like",
                 entity_id=post_id,
-                title=f"{actor.name} liked your post",
+                title=f"{actor.name} reacted ({reaction_type}) — {verb} your post",
                 body=post.content[:140],
                 href=f"/profile/{post.author_id}",
                 commit=True,
             )
-        counts = await self.repo.get_comment_counts([post_id])
-        return _serialize_post(updated, counts.get(post_id, 0), liked_by_me=liked)
+        return (await self._enrich_posts([updated], user_id))[0]
+
+    async def list_reactions(self, post_id: str) -> dict:
+        rows = await self.repo.get_reactions_for_posts([post_id])
+        counts: dict[str, int] = {}
+        items: list[dict] = []
+        for lk, user in rows:
+            counts[lk.reaction_type] = counts.get(lk.reaction_type, 0) + 1
+            items.append(
+                {
+                    "user_id": user.id,
+                    "name": user.name,
+                    "headline": user.headline,
+                    "avatar_url": user.avatar_url or "",
+                    "reaction_type": lk.reaction_type,
+                    "created_at": lk.created_at.isoformat(),
+                }
+            )
+        return {"post_id": post_id, "total": len(items), "counts": counts, "items": items}
 
     async def repost(self, post_id: str, *, user_id: str) -> PostRead | None:
         post = await self.repo.get_by_id(post_id)

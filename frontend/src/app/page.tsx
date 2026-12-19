@@ -31,11 +31,19 @@ import type {
   CommentItem,
   MetricsSummary,
   Post,
+  PostReactionItem,
+  ReactionType,
   ThreadSummaryResponse,
   User,
 } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { usePersona } from "@/components/PersonaContext";
+import {
+  getReactionMeta,
+  ReactionBadges,
+  ReactionPicker,
+  ReactionsModal,
+} from "@/components/Reactions";
 
 type Tone = "professional" | "storytelling" | "concise" | "technical";
 
@@ -172,6 +180,12 @@ export default function FeedPage() {
   const [summaryMap, setSummaryMap] = useState<Record<string, ThreadSummaryResponse>>({});
   const [summarizingId, setSummarizingId] = useState<string | null>(null);
   const [likingIds, setLikingIds] = useState<Record<string, boolean>>({});
+  const [hoveredReactionPostId, setHoveredReactionPostId] = useState<string | null>(null);
+  const [reactionsModalOpen, setReactionsModalOpen] = useState(false);
+  const [reactionsLoading, setReactionsLoading] = useState(false);
+  const [reactionsItems, setReactionsItems] = useState<PostReactionItem[]>([]);
+  const [reactionsCounts, setReactionsCounts] = useState<Record<string, number>>({});
+  const hoverTimerRef = useRef<number | null>(null);
 
   const feedModeParam: "for_you" | "network" = feedTab === "network" ? "network" : "for_you";
 
@@ -343,16 +357,32 @@ export default function FeedPage() {
     }
   }
 
-  async function handleLike(postId: string) {
+  async function handleLike(postId: string, reaction: ReactionType = "like") {
     if (likingIds[postId]) return;
+    setHoveredReactionPostId(null);
     setLikingIds((prev) => ({ ...prev, [postId]: true }));
     try {
-      const updated = await api.likePost(postId, personaId);
+      const updated = await api.likePost(postId, personaId, reaction);
       setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)));
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setLikingIds((prev) => ({ ...prev, [postId]: false }));
+    }
+  }
+
+  async function openReactionsModal(postId: string) {
+    setReactionsModalOpen(true);
+    setReactionsLoading(true);
+    try {
+      const res = await api.getPostReactions(postId);
+      setReactionsItems(res.items);
+      setReactionsCounts(res.counts);
+    } catch {
+      setReactionsItems([]);
+      setReactionsCounts({});
+    } finally {
+      setReactionsLoading(false);
     }
   }
 
@@ -704,10 +734,29 @@ export default function FeedPage() {
 
             return (
               <article key={post.id} className="card">
-                {/* Social proof strip */}
+                {/* Social proof strip (real known reactor like Screenshot #2!) */}
                 <div className="px-3.5 py-2 border-b border-[#dfdedb]/70 flex items-center justify-between text-[12px] text-black/60">
-                  <span className="truncate">
-                    {post.author?.verified_builder ? (
+                  <span className="truncate inline-flex items-center gap-2 min-w-0">
+                    {post.known_reactor ? (
+                      <>
+                        <Link href={`/profile/${post.known_reactor.user_id}`} className="shrink-0">
+                          <Avatar
+                            name={post.known_reactor.name}
+                            src={post.known_reactor.avatar_url}
+                            size="sm"
+                          />
+                        </Link>
+                        <span className="truncate">
+                          <Link
+                            href={`/profile/${post.known_reactor.user_id}`}
+                            className="font-semibold text-black/90 hover:text-[#0a66c2] hover:underline"
+                          >
+                            {post.known_reactor.name}
+                          </Link>{" "}
+                          {getReactionMeta(post.known_reactor.reaction_type).verb}
+                        </span>
+                      </>
+                    ) : post.author?.verified_builder ? (
                       <>
                         <strong className="text-black/85">Verified AI Builder</strong> · auto-tagged
                         by LinkAI
@@ -884,14 +933,13 @@ export default function FeedPage() {
                     </div>
                   )}
 
-                  {/* Reaction stats bar */}
+                  {/* Reaction stats bar (stacked reaction icons + clickable modal!) */}
                   <div className="pt-1 flex items-center justify-between text-[12px] text-black/55">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#378fe9] text-white">
-                        <ThumbsUp className="h-2.5 w-2.5" />
-                      </span>
-                      <span>{post.likes_count}</span>
-                    </span>
+                    <ReactionBadges
+                      reactionCounts={post.reaction_counts}
+                      total={post.likes_count}
+                      onClick={() => void openReactionsModal(post.id)}
+                    />
                     <button
                       type="button"
                       onClick={() => void toggleComments(post.id)}
@@ -902,24 +950,53 @@ export default function FeedPage() {
                     </button>
                   </div>
 
-                  {/* LinkedIn 5-button action bar (Like, Comment, Repost, AI Sum, Send) */}
+                  {/* LinkedIn 5-button action bar with hover 6-reaction picker! */}
                   <div className="pt-1 border-t border-[#dfdedb] grid grid-cols-5 gap-1 text-[12px] sm:text-[13px] font-semibold text-black/65">
-                    <button
-                      type="button"
-                      onClick={() => void handleLike(post.id)}
-                      disabled={!!likingIds[post.id]}
-                      className={`flex items-center justify-center gap-1.5 py-2.5 rounded-md hover:bg-[#edf3f8] transition-colors disabled:opacity-60 ${
-                        post.liked_by_me ? "text-[#0a66c2] font-bold" : "text-black/65"
-                      }`}
+                    <div
+                      className="relative"
+                      onMouseEnter={() => {
+                        if (hoverTimerRef.current) window.clearTimeout(hoverTimerRef.current);
+                        setHoveredReactionPostId(post.id);
+                      }}
+                      onMouseLeave={() => {
+                        hoverTimerRef.current = window.setTimeout(() => {
+                          setHoveredReactionPostId((cur) => (cur === post.id ? null : cur));
+                        }, 220);
+                      }}
                     >
-                      <ThumbsUp
-                        className="h-4 w-4"
-                        fill={post.liked_by_me ? "currentColor" : "none"}
-                      />
-                      <span className="hidden sm:inline">
-                        {post.liked_by_me ? "Liked" : "Like"}
-                      </span>
-                    </button>
+                      {hoveredReactionPostId === post.id && (
+                        <ReactionPicker onSelect={(r) => void handleLike(post.id, r)} />
+                      )}
+                      {(() => {
+                        const activeMeta = post.my_reaction
+                          ? getReactionMeta(post.my_reaction)
+                          : null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleLike(
+                                post.id,
+                                (post.my_reaction as ReactionType) || "like"
+                              )
+                            }
+                            disabled={!!likingIds[post.id]}
+                            className={`w-full flex items-center justify-center gap-1.5 py-2.5 rounded-md hover:bg-[#edf3f8] transition-colors disabled:opacity-60 ${
+                              activeMeta ? `${activeMeta.text} font-bold` : "text-black/65"
+                            }`}
+                          >
+                            {activeMeta ? (
+                              <span className="text-[15px] leading-none">{activeMeta.emoji}</span>
+                            ) : (
+                              <ThumbsUp className="h-4 w-4" />
+                            )}
+                            <span className="hidden sm:inline">
+                              {activeMeta ? activeMeta.label : "Like"}
+                            </span>
+                          </button>
+                        );
+                      })()}
+                    </div>
                     <button
                       type="button"
                       onClick={() => void toggleComments(post.id)}
@@ -1236,6 +1313,13 @@ export default function FeedPage() {
           </p>
         </footer>
       </aside>
+      <ReactionsModal
+        open={reactionsModalOpen}
+        loading={reactionsLoading}
+        items={reactionsItems}
+        counts={reactionsCounts}
+        onClose={() => setReactionsModalOpen(false)}
+      />
     </div>
   );
 }

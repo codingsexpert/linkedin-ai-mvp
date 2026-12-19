@@ -48,24 +48,44 @@ class PostRepository:
         )
         return set(rows.all())
 
+    async def get_reactions_for_posts(self, post_ids: list[str]) -> list[tuple[PostLike, User]]:
+        if not post_ids:
+            return []
+        stmt = (
+            select(PostLike, User)
+            .join(User, User.id == PostLike.user_id)
+            .where(PostLike.post_id.in_(post_ids))
+            .order_by(PostLike.created_at.desc())
+        )
+        return list((await self.db.execute(stmt)).all())
+
     async def get_like(self, post_id: str, user_id: str) -> PostLike | None:
         return await self.db.scalar(
             select(PostLike).where(PostLike.post_id == post_id, PostLike.user_id == user_id)
         )
 
-    async def toggle_like(self, post: Post, user_id: str) -> tuple[Post, bool]:
+    async def toggle_like(
+        self, post: Post, user_id: str, reaction_type: str = "like"
+    ) -> tuple[Post, bool, str | None]:
         existing = await self.get_like(post.id, user_id)
         if existing is not None:
-            await self.db.delete(existing)
-            post.likes_count = max(0, post.likes_count - 1)
-            liked = False
+            if existing.reaction_type == reaction_type:
+                await self.db.delete(existing)
+                post.likes_count = max(0, post.likes_count - 1)
+                liked = False
+                active_reaction: str | None = None
+            else:
+                existing.reaction_type = reaction_type
+                liked = True
+                active_reaction = reaction_type
         else:
-            self.db.add(PostLike(post_id=post.id, user_id=user_id))
+            self.db.add(PostLike(post_id=post.id, user_id=user_id, reaction_type=reaction_type))
             post.likes_count += 1
             liked = True
+            active_reaction = reaction_type
         await self.db.commit()
         await self.db.refresh(post)
-        return post, liked
+        return post, liked, active_reaction
 
     async def get_author(self, author_id: str) -> User | None:
         return await self.db.get(User, author_id)

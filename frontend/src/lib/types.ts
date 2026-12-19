@@ -68,6 +68,24 @@ export interface AppNotification {
   created_at: string;
 }
 
+export type ReactionType = "like" | "celebrate" | "support" | "love" | "insightful" | "funny";
+
+export interface KnownReactor {
+  user_id: string;
+  name: string;
+  avatar_url?: string;
+  reaction_type: ReactionType | string;
+}
+
+export interface PostReactionItem {
+  user_id: string;
+  name: string;
+  headline: string;
+  avatar_url: string;
+  reaction_type: ReactionType | string;
+  created_at: string;
+}
+
 export interface Post {
   id: string;
   author_id: string;
@@ -82,6 +100,9 @@ export interface Post {
   author: UserSummary | null;
   comments_count: number;
   liked_by_me?: boolean;
+  my_reaction?: ReactionType | string | null;
+  reaction_counts?: Record<string, number>;
+  known_reactor?: KnownReactor | null;
 }
 
 export interface CommentItem {

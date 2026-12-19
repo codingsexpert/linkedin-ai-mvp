@@ -8,7 +8,9 @@ import type {
   JobMatch,
   MetricsSummary,
   Post,
+  PostReactionItem,
   RAGResponse,
+  ReactionType,
   RecruiterSearchResponse,
   ResumeParseResponse,
   SearchResponse,
@@ -172,11 +174,18 @@ export const api = {
     }).then((res) => {
       if (!res.ok) throw new Error(`Delete failed (${res.status})`);
     }),
-  likePost: (postId: string, user_id?: string) =>
+  likePost: (postId: string, user_id?: string, reaction_type: ReactionType = "like") =>
     request<Post>(`/api/posts/${postId}/like`, {
       method: "POST",
-      body: JSON.stringify({ user_id }),
+      body: JSON.stringify({ user_id, reaction_type }),
     }),
+  getPostReactions: (postId: string) =>
+    request<{
+      post_id: string;
+      total: number;
+      counts: Record<string, number>;
+      items: PostReactionItem[];
+    }>(`/api/posts/${encodeURIComponent(postId)}/reactions`),
   getComments: (postId: string) => request<CommentItem[]>(`/api/posts/${postId}/comments`),
   createComment: (postId: string, author_id: string, content: string) =>
     request<CommentItem>(`/api/posts/${postId}/comments`, {

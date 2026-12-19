@@ -127,10 +127,14 @@ class PostRead(BaseModel):
     author: UserSummary | None = None
     comments_count: int = 0
     liked_by_me: bool = False
+    my_reaction: str | None = None
+    reaction_counts: dict[str, int] = Field(default_factory=dict)
+    known_reactor: dict[str, Any] | None = None
 
 
 class LikeToggleRequest(BaseModel):
     user_id: str | None = None
+    reaction_type: Literal["like", "celebrate", "support", "love", "insightful", "funny"] = "like"
 
 
 class JobCreate(BaseModel):

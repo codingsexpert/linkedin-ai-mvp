@@ -77,13 +77,22 @@ async def like_post(
         if principal is not None
         else (payload.user_id if payload and payload.user_id else "u_aarav")
     )
+    reaction = payload.reaction_type if payload else "like"
     try:
-        post = await svc.toggle_like(post_id, user_id=actor_id)
+        post = await svc.toggle_like(post_id, user_id=actor_id, reaction_type=reaction)
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     if not post:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post not found")
     return post
+
+
+@router.get("/{post_id}/reactions")
+async def get_post_reactions(
+    post_id: str,
+    svc: PostService = Depends(_service),
+) -> dict:
+    return await svc.list_reactions(post_id)
 
 
 @router.post("/{post_id}/repost", response_model=PostRead)
