@@ -44,6 +44,7 @@ import {
   ReactionPicker,
   ReactionsModal,
 } from "@/components/Reactions";
+import { CommentThread } from "@/components/CommentThread";
 
 type Tone = "professional" | "storytelling" | "concise" | "technical";
 
@@ -391,7 +392,7 @@ export default function FeedPage() {
     setOpenComments((prev) => ({ ...prev, [postId]: next }));
     if (next && !commentsMap[postId]) {
       try {
-        const items = await api.getComments(postId);
+        const items = await api.getComments(postId, personaId);
         setCommentsMap((prev) => ({ ...prev, [postId]: items }));
       } catch (err) {
         setError((err as Error).message);
@@ -399,17 +400,31 @@ export default function FeedPage() {
     }
   }
 
-  async function handleAddComment(postId: string, override?: string) {
+  async function handleAddComment(postId: string, override?: string, parentId?: string | null) {
     const text = (override ?? commentInput[postId] ?? "").trim();
     if (!text) return;
     try {
-      const item = await api.createComment(postId, personaId, text);
+      const item = await api.createComment(postId, personaId, text, parentId ?? null);
       setCommentsMap((prev) => ({ ...prev, [postId]: [...(prev[postId] ?? []), item] }));
-      setCommentInput((prev) => ({ ...prev, [postId]: "" }));
+      if (!parentId) {
+        setCommentInput((prev) => ({ ...prev, [postId]: "" }));
+      }
       setPosts((prev) =>
         prev.map((p) => (p.id === postId ? { ...p, comments_count: p.comments_count + 1 } : p))
       );
       setOpenComments((prev) => ({ ...prev, [postId]: true }));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  async function handleReactComment(postId: string, commentId: string, reaction: ReactionType) {
+    try {
+      const updated = await api.reactToComment(postId, commentId, personaId, reaction);
+      setCommentsMap((prev) => ({
+        ...prev,
+        [postId]: (prev[postId] ?? []).map((c) => (c.id === commentId ? updated : c)),
+      }));
     } catch (err) {
       setError((err as Error).message);
     }
@@ -1127,28 +1142,19 @@ export default function FeedPage() {
                           );
                         })()}
                       </div>
-                      {comments.map((comment) => (
-                        <div key={comment.id} className="flex gap-2 items-start">
-                          <Link href={`/profile/${comment.author_id}`}>
-                            <Avatar
-                              name={comment.author?.name ?? "User"}
-                              src={comment.author?.avatar_url}
-                              size="sm"
-                            />
-                          </Link>
-                          <div className="bg-[#f4f2ee] rounded-lg px-3 py-2 text-xs flex-1">
-                            <Link
-                              href={`/profile/${comment.author_id}`}
-                              className="font-semibold text-black/90 hover:text-[#0a66c2] hover:underline"
-                            >
-                              {comment.author?.name ?? comment.author_id}
-                            </Link>
-                            <p className="text-black/80 mt-0.5">
-                              {renderTextWithMentions(comment.content, allUsers)}
-                            </p>
-                          </div>
-                        </div>
-                      ))}
+                      <CommentThread
+                        comments={comments}
+                        allUsers={allUsers}
+                        personaName={personaLabel}
+                        personaAvatarUrl={activeUser?.avatar_url}
+                        onReact={(commentId, reaction) =>
+                          void handleReactComment(post.id, commentId, reaction)
+                        }
+                        onReplySubmit={async (parentId, text) => {
+                          await handleAddComment(post.id, text, parentId);
+                        }}
+                        renderMentions={renderTextWithMentions}
+                      />
                     </div>
                   )}
                 </div>

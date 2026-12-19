@@ -199,11 +199,31 @@ class Comment(Base):
     author_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    parent_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("comments.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     content: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     post: Mapped[Post] = relationship(back_populates="comments")
     author: Mapped[User] = relationship(back_populates="comments")
+
+
+class CommentLike(Base):
+    """Per-user reaction on a comment or reply (1 reaction per user per comment)."""
+
+    __tablename__ = "comment_likes"
+    __table_args__ = (UniqueConstraint("comment_id", "user_id", name="uq_comment_like_user"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: _new_id("clk"))
+    comment_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("comments.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    reaction_type: Mapped[str] = mapped_column(String(24), default="like", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
 class Job(Base):

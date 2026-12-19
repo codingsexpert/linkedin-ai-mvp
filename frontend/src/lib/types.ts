@@ -109,9 +109,15 @@ export interface CommentItem {
   id: string;
   post_id: string;
   author_id: string;
+  parent_id?: string | null;
   content: string;
   created_at: string;
   author: UserSummary | null;
+  is_post_author?: boolean;
+  likes_count?: number;
+  replies_count?: number;
+  my_reaction?: ReactionType | string | null;
+  reaction_counts?: Record<string, number>;
 }
 
 export interface Job {

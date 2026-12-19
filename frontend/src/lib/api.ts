@@ -186,12 +186,25 @@ export const api = {
       counts: Record<string, number>;
       items: PostReactionItem[];
     }>(`/api/posts/${encodeURIComponent(postId)}/reactions`),
-  getComments: (postId: string) => request<CommentItem[]>(`/api/posts/${postId}/comments`),
-  createComment: (postId: string, author_id: string, content: string) =>
+  getComments: (postId: string, viewerId?: string) => {
+    const qs = viewerId ? `?viewer_id=${encodeURIComponent(viewerId)}` : "";
+    return request<CommentItem[]>(`/api/posts/${postId}/comments${qs}`);
+  },
+  createComment: (postId: string, author_id: string, content: string, parent_id?: string | null) =>
     request<CommentItem>(`/api/posts/${postId}/comments`, {
       method: "POST",
-      body: JSON.stringify({ author_id, content }),
+      body: JSON.stringify({ author_id, content, parent_id: parent_id ?? null }),
     }),
+  reactToComment: (
+    postId: string,
+    commentId: string,
+    user_id: string,
+    reaction_type: ReactionType = "like"
+  ) =>
+    request<CommentItem>(
+      `/api/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/react`,
+      { method: "POST", body: JSON.stringify({ user_id, reaction_type }) }
+    ),
 
   getJobs: () => request<Job[]>("/api/jobs"),
   getJobMatchesForUser: (userId: string) =>

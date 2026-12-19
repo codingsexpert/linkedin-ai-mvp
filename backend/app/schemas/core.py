@@ -85,6 +85,7 @@ class UserSummary(BaseModel):
 class CommentCreate(BaseModel):
     author_id: str
     content: str = Field(..., min_length=1, max_length=1500)
+    parent_id: str | None = None
 
 
 class CommentRead(BaseModel):
@@ -93,9 +94,15 @@ class CommentRead(BaseModel):
     id: str
     post_id: str
     author_id: str
+    parent_id: str | None = None
     content: str
     created_at: datetime
     author: UserSummary | None = None
+    is_post_author: bool = False
+    likes_count: int = 0
+    replies_count: int = 0
+    my_reaction: str | None = None
+    reaction_counts: dict[str, int] = Field(default_factory=dict)
 
 
 class PostCreate(BaseModel):
