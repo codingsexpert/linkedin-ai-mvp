@@ -5,10 +5,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
+  ArrowLeft,
   Bell,
   Briefcase,
   CheckCircle2,
   ChevronDown,
+  Clock,
   FileText,
   Home,
   LayoutGrid,
@@ -18,6 +20,7 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  X,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { SearchSuggestionItem } from "@/lib/types";
@@ -38,6 +41,42 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
   );
 }
 
+interface RecentSearchEntry {
+  id: string;
+  kind: "query" | "entity";
+  label: string;
+  subtitle?: string;
+  entity_type?: string;
+  degree?: string | null;
+  verified_builder?: boolean;
+  href: string;
+  ts: number;
+}
+
+function loadRecent(personaId: string): RecentSearchEntry[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(`linkai_recent_searches_v1_${personaId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as RecentSearchEntry[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecent(personaId: string, items: RecentSearchEntry[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      `linkai_recent_searches_v1_${personaId}`,
+      JSON.stringify(items.slice(0, 30))
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
@@ -45,6 +84,8 @@ export function Navbar() {
   const [searchText, setSearchText] = useState("");
   const [suggestions, setSuggestions] = useState<SearchSuggestionItem[]>([]);
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const [showAllRecent, setShowAllRecent] = useState(false);
+  const [recentItems, setRecentItems] = useState<RecentSearchEntry[]>([]);
   const [suggestLoading, setSuggestLoading] = useState(false);
   const [suggestLatency, setSuggestLatency] = useState<number | null>(null);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -52,10 +93,39 @@ export function Navbar() {
   const navRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    setRecentItems(loadRecent(personaId));
+    setShowAllRecent(false);
+  }, [personaId]);
+
+  function recordRecent(entry: Omit<RecentSearchEntry, "ts">) {
+    setRecentItems((prev) => {
+      const filtered = prev.filter((item) => item.id !== entry.id);
+      const next = [{ ...entry, ts: Date.now() }, ...filtered].slice(0, 30);
+      saveRecent(personaId, next);
+      return next;
+    });
+  }
+
+  function removeRecent(id: string) {
+    setRecentItems((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      saveRecent(personaId, next);
+      return next;
+    });
+  }
+
+  function clearAllRecent() {
+    setRecentItems([]);
+    saveRecent(personaId, []);
+    setShowAllRecent(false);
+  }
+
+  useEffect(() => {
     function onDocClick(e: MouseEvent) {
       if (navRef.current && !navRef.current.contains(e.target as Node)) {
         setOpenMenu(null);
         setSuggestOpen(false);
+        setShowAllRecent(false);
       }
     }
     document.addEventListener("mousedown", onDocClick);
@@ -102,16 +172,35 @@ export function Navbar() {
   function handleSearch(e: FormEvent) {
     e.preventDefault();
     if (activeIndex >= 0 && suggestions[activeIndex]) {
+      const item = suggestions[activeIndex];
+      recordRecent({
+        id: `${item.entity_type}:${item.doc_id}`,
+        kind: "entity",
+        label: item.title,
+        subtitle: item.subtitle,
+        entity_type: item.entity_type,
+        degree: item.degree,
+        verified_builder: item.verified_builder,
+        href: item.href,
+      });
       setSuggestOpen(false);
-      router.push(suggestions[activeIndex].href);
+      setShowAllRecent(false);
+      router.push(item.href);
       return;
     }
     const q = searchText.trim();
     setSuggestOpen(false);
+    setShowAllRecent(false);
     if (!q) {
       router.push("/search");
       return;
     }
+    recordRecent({
+      id: `query:${q.toLowerCase()}`,
+      kind: "query",
+      label: q,
+      href: `/search?q=${encodeURIComponent(q)}`,
+    });
     router.push(`/search?q=${encodeURIComponent(q)}`);
   }
 
@@ -175,18 +264,194 @@ export function Navbar() {
             <input
               type="search"
               value={searchText}
-              onFocus={() => {
-                if (searchText.trim()) setSuggestOpen(true);
+              onFocus={() => setSuggestOpen(true)}
+              onChange={(e) => {
+                setSearchText(e.target.value);
+                setSuggestOpen(true);
+                if (e.target.value.trim()) setShowAllRecent(false);
               }}
-              onChange={(e) => setSearchText(e.target.value)}
               onKeyDown={handleSearchKeyDown}
               placeholder={searchPlaceholder}
               autoComplete="off"
               aria-label="Search people, posts, jobs or RAG"
-              aria-expanded={suggestOpen && !!searchText.trim()}
+              aria-expanded={suggestOpen}
               aria-autocomplete="list"
               className="w-full h-[34px] rounded-full border border-black/25 bg-white focus:bg-[#edf3f8] pl-9 pr-4 text-[13px] text-black/90 placeholder:text-black/55 focus:outline-none focus:border-[#0a66c2] transition-colors"
             />
+
+            {/* Recent Searches Panel (Exact Screenshot #1 Compact + Screenshot #2 Show All!) */}
+            {suggestOpen && searchText.trim().length === 0 && (
+              <div className="absolute left-0 top-[42px] w-[420px] max-w-[90vw] bg-white border border-[#dfdedb] rounded-lg shadow-[0_6px_24px_rgba(0,0,0,0.18)] overflow-hidden z-50">
+                {recentItems.length === 0 ? (
+                  <div className="px-4 py-5 text-center space-y-1">
+                    <p className="text-[13px] font-semibold text-black/80">No recent searches</p>
+                    <p className="text-[12px] text-black/50">
+                      Search people, companies, posts, jobs or topics — your history will show here.
+                    </p>
+                  </div>
+                ) : !showAllRecent ? (
+                  <div className="py-3">
+                    <div className="px-4 pb-2.5 flex items-center justify-between">
+                      <span className="text-[14px] font-semibold text-black/90">Recent</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowAllRecent(true)}
+                        className="text-[13px] font-semibold text-black/65 hover:text-[#0a66c2] hover:underline"
+                      >
+                        Show all
+                      </button>
+                    </div>
+
+                    {/* Top horizontal row of up to 4 recent people/entities */}
+                    {(() => {
+                      const recentEntities = recentItems
+                        .filter((r) => r.kind === "entity")
+                        .slice(0, 4);
+                      if (recentEntities.length === 0) return null;
+                      return (
+                        <div className="px-3 pb-3 grid grid-cols-4 gap-2">
+                          {recentEntities.map((item) => (
+                            <Link
+                              key={item.id}
+                              href={item.href}
+                              onClick={() => {
+                                recordRecent(item);
+                                setSuggestOpen(false);
+                              }}
+                              className="flex flex-col items-center text-center gap-1.5 p-1.5 rounded-lg hover:bg-[#f4f2ee] transition-colors"
+                            >
+                              {item.entity_type === "user" ? (
+                                <Avatar name={item.label} size="md" />
+                              ) : (
+                                <span className="h-11 w-11 rounded-md bg-[#191919] text-white flex items-center justify-center shrink-0">
+                                  <Briefcase className="h-5 w-5" />
+                                </span>
+                              )}
+                              <span className="text-[12px] font-semibold text-black/85 leading-tight line-clamp-2">
+                                {item.label}
+                              </span>
+                            </Link>
+                          ))}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Recent text queries (up to 3) */}
+                    {(() => {
+                      const recentQueries = recentItems
+                        .filter((r) => r.kind === "query")
+                        .slice(0, 3);
+                      if (recentQueries.length === 0) return null;
+                      return (
+                        <ul className="divide-y divide-[#dfdedb]/40">
+                          {recentQueries.map((item) => (
+                            <li key={item.id}>
+                              <Link
+                                href={item.href}
+                                onClick={() => {
+                                  recordRecent(item);
+                                  setSuggestOpen(false);
+                                }}
+                                className="flex items-center gap-3 px-4 py-2.5 hover:bg-[#f4f2ee] text-[14px] font-semibold text-black/90"
+                              >
+                                <Clock className="h-4 w-4 text-black/55 shrink-0" />
+                                <span className="truncate">{item.label}</span>
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      );
+                    })()}
+                  </div>
+                ) : (
+                  <div>
+                    <div className="px-4 py-3 border-b border-[#dfdedb] flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => setShowAllRecent(false)}
+                        className="inline-flex items-center gap-2 text-[14px] font-semibold text-black/90 hover:text-[#0a66c2]"
+                      >
+                        <ArrowLeft className="h-4 w-4" />
+                        <span>Recent</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={clearAllRecent}
+                        className="text-[13px] font-semibold text-black/65 hover:text-[#be123c] hover:underline"
+                      >
+                        Clear all
+                      </button>
+                    </div>
+                    <ul className="max-h-[380px] overflow-y-auto divide-y divide-[#dfdedb]/50 py-1">
+                      {recentItems.map((item) => (
+                        <li
+                          key={item.id}
+                          className="group flex items-center gap-2 px-4 py-2.5 hover:bg-[#f4f2ee]"
+                        >
+                          <Link
+                            href={item.href}
+                            onClick={() => {
+                              recordRecent(item);
+                              setSuggestOpen(false);
+                              setShowAllRecent(false);
+                            }}
+                            className="flex items-center gap-3 flex-1 min-w-0"
+                          >
+                            {item.kind === "query" ? (
+                              <>
+                                <Clock className="h-4 w-4 text-black/55 shrink-0" />
+                                <span className="text-[14px] font-semibold text-black/90 truncate">
+                                  {item.label}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                {item.entity_type === "user" ? (
+                                  <Avatar name={item.label} size="sm" />
+                                ) : (
+                                  <span className="h-8 w-8 rounded bg-[#191919] text-white flex items-center justify-center shrink-0">
+                                    <Briefcase className="h-4 w-4" />
+                                  </span>
+                                )}
+                                <div className="min-w-0 flex-1 text-[13px] flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-semibold text-black/90 truncate">
+                                    {item.label}
+                                  </span>
+                                  {item.verified_builder && (
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-black/65 shrink-0" />
+                                  )}
+                                  {item.degree && (
+                                    <span className="text-[12px] text-black/50 shrink-0">
+                                      · {item.degree}
+                                    </span>
+                                  )}
+                                  {item.subtitle && (
+                                    <span className="text-[12px] text-black/55 truncate min-w-0 flex-1">
+                                      · {item.subtitle}
+                                    </span>
+                                  )}
+                                </div>
+                              </>
+                            )}
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeRecent(item.id);
+                            }}
+                            aria-label="Remove from recent"
+                            className="opacity-0 group-hover:opacity-100 p-1 rounded-full text-black/45 hover:text-black hover:bg-black/5 transition-opacity"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Live LinkedIn-style Typeahead Dropdown */}
             {suggestOpen && searchText.trim().length > 0 && (
@@ -212,7 +477,19 @@ export function Navbar() {
                             role="option"
                             aria-selected={highlighted}
                             onMouseEnter={() => setActiveIndex(idx)}
-                            onClick={() => setSuggestOpen(false)}
+                            onClick={() => {
+                              recordRecent({
+                                id: `${item.entity_type}:${item.doc_id}`,
+                                kind: "entity",
+                                label: item.title,
+                                subtitle: item.subtitle,
+                                entity_type: item.entity_type,
+                                degree: item.degree,
+                                verified_builder: item.verified_builder,
+                                href: item.href,
+                              });
+                              setSuggestOpen(false);
+                            }}
                             className={`flex items-center gap-3 px-4 py-2.5 transition-colors ${
                               highlighted ? "bg-[#edf3f8]" : "hover:bg-[#f4f2ee]"
                             }`}
@@ -250,7 +527,18 @@ export function Navbar() {
                 <div className="border-t border-[#dfdedb] bg-white px-4 py-2.5 flex items-center justify-between">
                   <Link
                     href={`/search?q=${encodeURIComponent(searchText.trim())}`}
-                    onClick={() => setSuggestOpen(false)}
+                    onClick={() => {
+                      const q = searchText.trim();
+                      if (q) {
+                        recordRecent({
+                          id: `query:${q.toLowerCase()}`,
+                          kind: "query",
+                          label: q,
+                          href: `/search?q=${encodeURIComponent(q)}`,
+                        });
+                      }
+                      setSuggestOpen(false);
+                    }}
                     className="flex-1 text-center text-[13px] font-semibold text-[#0a66c2] hover:underline"
                   >
                     See all results
