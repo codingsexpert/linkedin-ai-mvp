@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
   Globe,
   Image as ImageIcon,
   Info,
@@ -19,6 +20,7 @@ import {
   Repeat2,
   Send,
   ShieldAlert,
+  Smile,
   Sparkles,
   ThumbsUp,
   Trash2,
@@ -142,7 +144,16 @@ export default function FeedPage() {
   const { personaId, personaLabel } = usePersona();
   const [activeUser, setActiveUser] = useState<User | null>(null);
   const [allUsers, setAllUsers] = useState<User[]>([]);
+  const [connectedIds, setConnectedIds] = useState<Set<string>>(new Set());
   const [posts, setPosts] = useState<Post[]>([]);
+  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  const [showSavedOnly, setShowSavedOnly] = useState(false);
+  const [toastMsg, setToastMsg] = useState("");
+  const [sendPostModal, setSendPostModal] = useState<Post | null>(null);
+  const [sendRecipientId, setSendRecipientId] = useState("");
+  const [sendNote, setSendNote] = useState("");
+  const [sendingShare, setSendingShare] = useState(false);
+  const [emojiOpenPostId, setEmojiOpenPostId] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -190,17 +201,89 @@ export default function FeedPage() {
 
   const feedModeParam: "for_you" | "network" = feedTab === "network" ? "network" : "for_you";
 
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg(""), 2600);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(`linkai_saved_posts_v1_${personaId}`);
+      if (raw) setSavedIds(new Set(JSON.parse(raw) as string[]));
+      else setSavedIds(new Set());
+    } catch {
+      setSavedIds(new Set());
+    }
+    setShowSavedOnly(false);
+  }, [personaId]);
+
+  function toggleSavePost(postId: string) {
+    setOpenMenuId(null);
+    setSavedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(postId)) {
+        next.delete(postId);
+        showToast("Removed from saved items");
+      } else {
+        next.add(postId);
+        showToast("Post saved to Saved items");
+      }
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(
+          `linkai_saved_posts_v1_${personaId}`,
+          JSON.stringify(Array.from(next))
+        );
+      }
+      return next;
+    });
+  }
+
+  async function handleCopyPostLink(post: Post) {
+    setOpenMenuId(null);
+    try {
+      const url = `${window.location.origin}/profile/${post.author_id}`;
+      await navigator.clipboard?.writeText(url);
+      showToast("Link copied to clipboard!");
+    } catch {
+      showToast("Could not copy link");
+    }
+  }
+
+  async function handleSendPostDM() {
+    if (!sendPostModal || !sendRecipientId || sendingShare) return;
+    setSendingShare(true);
+    try {
+      const snippet = sendPostModal.content.slice(0, 180);
+      const body = `${sendNote.trim() ? `${sendNote.trim()}\n\n` : ""}Shared a post by ${sendPostModal.author?.name ?? "Member"}:\n"${snippet}${sendPostModal.content.length > 180 ? "…" : ""}"\n${window.location.origin}/profile/${sendPostModal.author_id}`;
+      await api.sendDirectMessage(personaId, sendRecipientId, body);
+      setSendPostModal(null);
+      setSendNote("");
+      showToast("Post sent as a direct message!");
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setSendingShare(false);
+    }
+  }
+
   useEffect(() => {
     let mounted = true;
     Promise.all([
       api.getUser(personaId),
       api.getUsers().catch(() => [] as User[]),
+      api.getConnections(personaId, "accepted").catch(() => []),
       api.getMetrics().catch(() => null),
     ])
-      .then(([user, uList, m]) => {
+      .then(([user, uList, conns, m]) => {
         if (!mounted) return;
         setActiveUser(user);
         setAllUsers(uList);
+        const cSet = new Set<string>();
+        for (const e of conns) {
+          cSet.add(e.user_a_id === personaId ? e.user_b_id : e.user_a_id);
+        }
+        setConnectedIds(cSet);
         if (m) setMetrics(m);
       })
       .catch(() => {});
@@ -442,7 +525,9 @@ export default function FeedPage() {
     }
   }
 
-  const visiblePosts = posts.filter((p) => !dismissedIds[p.id]);
+  const visiblePosts = posts
+    .filter((p) => !dismissedIds[p.id])
+    .filter((p) => (showSavedOnly ? savedIds.has(p.id) : true));
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[225px_minmax(0,1fr)_300px] gap-6 items-start">
@@ -450,7 +535,15 @@ export default function FeedPage() {
       <aside className="space-y-2.5">
         {/* Card 1: Profile Summary */}
         <div className="card overflow-hidden">
-          <div className="h-[58px] bg-gradient-to-r from-[#2c3e50] via-[#1f4e79] to-[#0a66c2]" />
+          <div className="h-[58px] bg-gradient-to-r from-[#2c3e50] via-[#1f4e79] to-[#0a66c2] overflow-hidden">
+            {activeUser?.cover_url && (
+              <img
+                src={activeUser.cover_url}
+                alt="Cover"
+                className="w-full h-full object-cover"
+              />
+            )}
+          </div>
           <div className="px-3.5 pb-4 -mt-9">
             <div className="ring-2 ring-white rounded-full inline-block">
               <Avatar name={activeUser?.name ?? personaLabel} src={activeUser?.avatar_url} size="lg" />
@@ -512,19 +605,34 @@ export default function FeedPage() {
           </Link>
         </div>
 
-        {/* Card 4: Saved / Quick links */}
+        {/* Card 4: Saved / Quick links (exact LinkedIn labels, all interactive!) */}
         <div className="card py-2.5 px-3.5 space-y-2.5 text-[12px] font-semibold text-black/75">
-          <Link href="/jobs" className="flex items-center gap-2.5 hover:text-black">
-            <Bookmark className="h-4 w-4 text-black/60" /> Saved jobs
+          <button
+            type="button"
+            onClick={() => setShowSavedOnly((v) => !v)}
+            className={`w-full flex items-center justify-between hover:text-black ${
+              showSavedOnly ? "text-[#0a66c2]" : ""
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Bookmark
+                className="h-4 w-4 text-black/60"
+                fill={showSavedOnly ? "currentColor" : "none"}
+              />
+              Saved items
+            </span>
+            {savedIds.size > 0 && (
+              <span className="text-[11px] font-bold text-[#0a66c2]">{savedIds.size}</span>
+            )}
+          </button>
+          <Link href="/search?q=groups&type=groups" className="flex items-center gap-2.5 hover:text-black">
+            <Users className="h-4 w-4 text-black/60" /> Groups
           </Link>
-          <Link href="/network" className="flex items-center gap-2.5 hover:text-black">
-            <Users className="h-4 w-4 text-black/60" /> Warm intros
+          <Link href="/search?q=AI&type=posts" className="flex items-center gap-2.5 hover:text-black">
+            <Newspaper className="h-4 w-4 text-black/60" /> Newsletters
           </Link>
-          <Link href="/search" className="flex items-center gap-2.5 hover:text-black">
-            <Newspaper className="h-4 w-4 text-black/60" /> Ask My Network
-          </Link>
-          <Link href="/copilot" className="flex items-center gap-2.5 hover:text-black">
-            <CalendarDays className="h-4 w-4 text-black/60" /> Career Copilot
+          <Link href="/search?q=events&type=events" className="flex items-center gap-2.5 hover:text-black">
+            <CalendarDays className="h-4 w-4 text-black/60" /> Events
           </Link>
         </div>
       </aside>
@@ -790,7 +898,25 @@ export default function FeedPage() {
                       <MoreHorizontal className="h-4 w-4" />
                     </button>
                     {openMenuId === post.id && (
-                      <div className="absolute right-0 top-7 w-[180px] card shadow-xl py-1.5 text-[12px] z-40">
+                      <div className="absolute right-0 top-7 w-[200px] card shadow-xl py-1.5 text-[12px] z-40">
+                        <button
+                          type="button"
+                          onClick={() => toggleSavePost(post.id)}
+                          className="w-full text-left px-3 py-2 hover:bg-[#f4f2ee] flex items-center gap-2 text-black/85"
+                        >
+                          <Bookmark
+                            className="h-3.5 w-3.5"
+                            fill={savedIds.has(post.id) ? "currentColor" : "none"}
+                          />
+                          {savedIds.has(post.id) ? "Unsave post" : "Save post"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPostLink(post)}
+                          className="w-full text-left px-3 py-2 hover:bg-[#f4f2ee] flex items-center gap-2 text-black/85"
+                        >
+                          <Copy className="h-3.5 w-3.5" /> Copy link to post
+                        </button>
                         {post.author_id === personaId && (
                           <>
                             <button
@@ -840,11 +966,13 @@ export default function FeedPage() {
                   {/* Author row */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2.5 min-w-0">
-                      <Avatar
-                        name={post.author?.name ?? "User"}
-                        src={post.author?.avatar_url}
-                        size="md"
-                      />
+                      <Link href={`/profile/${post.author_id}`} className="shrink-0">
+                        <Avatar
+                          name={post.author?.name ?? "User"}
+                          src={post.author?.avatar_url}
+                          size="md"
+                        />
+                      </Link>
                       <div className="min-w-0">
                         <Link
                           href={`/profile/${post.author_id}`}
@@ -854,7 +982,14 @@ export default function FeedPage() {
                           {post.author?.verified_builder && (
                             <CheckCircle2 className="h-3.5 w-3.5 text-[#057642] shrink-0" />
                           )}
-                          <span className="text-[12px] font-normal text-black/50">· 2nd</span>
+                          <span className="text-[12px] font-normal text-black/50">
+                            ·{" "}
+                            {post.author_id === personaId
+                              ? "You"
+                              : connectedIds.has(post.author_id)
+                                ? "1st"
+                                : "2nd"}
+                          </span>
                         </Link>
                         <p className="text-[12px] text-black/60 truncate">
                           {post.author?.headline}
@@ -1042,14 +1177,81 @@ export default function FeedPage() {
                         {summarizingId === post.id ? "..." : "AI Sum"}
                       </span>
                     </button>
-                    <Link
-                      href={`/copilot`}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSendPostModal(post);
+                        const firstOther = allUsers.find((u) => u.id !== personaId);
+                        if (firstOther && !sendRecipientId) setSendRecipientId(firstOther.id);
+                      }}
                       className="flex items-center justify-center gap-1.5 py-2.5 rounded-md hover:bg-[#f4f2ee]"
                     >
                       <Send className="h-4 w-4" />
                       <span className="hidden sm:inline">Send</span>
-                    </Link>
+                    </button>
                   </div>
+
+                  {/* Quick Add a comment bar (always visible like real LinkedIn!) */}
+                  {!isOpen && (
+                    <div className="flex items-center gap-2 pt-1 relative">
+                      <Avatar name={personaLabel} src={activeUser?.avatar_url} size="sm" />
+                      <div className="flex-1 flex items-center rounded-full border border-black/25 bg-white px-3 py-1 gap-1.5 focus-within:border-[#0a66c2]">
+                        <input
+                          type="text"
+                          value={commentInput[post.id] ?? ""}
+                          onChange={(e) =>
+                            setCommentInput((prev) => ({ ...prev, [post.id]: e.target.value }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && (commentInput[post.id] ?? "").trim()) {
+                              void handleAddComment(post.id);
+                            }
+                          }}
+                          placeholder="Add a comment..."
+                          className="flex-1 bg-transparent text-xs focus:outline-none py-0.5"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEmojiOpenPostId((cur) => (cur === post.id ? null : post.id))
+                          }
+                          aria-label="Add emoji"
+                          className="text-black/55 hover:text-[#0a66c2]"
+                        >
+                          <Smile className="h-4 w-4" />
+                        </button>
+                        {(commentInput[post.id] ?? "").trim() && (
+                          <button
+                            type="button"
+                            onClick={() => void handleAddComment(post.id)}
+                            className="text-[11px] font-semibold text-[#0a66c2] hover:underline"
+                          >
+                            Post
+                          </button>
+                        )}
+                      </div>
+                      {emojiOpenPostId === post.id && (
+                        <div className="absolute right-2 bottom-full mb-1 z-40 card shadow-lg px-2 py-1.5 flex items-center gap-1.5">
+                          {["👏", "🔥", "🎉", "💡", "❤️", "👍", "🚀", "🙌"].map((em) => (
+                            <button
+                              key={em}
+                              type="button"
+                              onClick={() => {
+                                setCommentInput((prev) => ({
+                                  ...prev,
+                                  [post.id]: `${prev[post.id] ?? ""}${em}`,
+                                }));
+                                setEmojiOpenPostId(null);
+                              }}
+                              className="text-base hover:scale-125 transition-transform"
+                            >
+                              {em}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* AI Thread Summary */}
                   {summary && (
@@ -1326,6 +1528,79 @@ export default function FeedPage() {
         counts={reactionsCounts}
         onClose={() => setReactionsModalOpen(false)}
       />
+
+      {/* Send Post via Real DM Modal */}
+      {sendPostModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          onClick={() => setSendPostModal(null)}
+        >
+          <div
+            className="card w-full max-w-md p-5 space-y-3.5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#dfdedb] pb-3">
+              <h2 className="text-[16px] font-semibold text-black/90">Send post as message</h2>
+              <button type="button" onClick={() => setSendPostModal(null)}>
+                <X className="h-5 w-5 text-black/60" />
+              </button>
+            </div>
+            <p className="text-xs text-black/65 line-clamp-2 bg-[#f4f2ee] rounded-md p-2.5">
+              {sendPostModal.content}
+            </p>
+            <label className="block space-y-1 text-xs">
+              <span className="font-semibold text-black/75">Select recipient</span>
+              <select
+                value={sendRecipientId}
+                onChange={(e) => setSendRecipientId(e.target.value)}
+                className="w-full rounded border border-black/25 px-3 py-2 text-xs bg-white"
+              >
+                {allUsers
+                  .filter((u) => u.id !== personaId)
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} — {u.headline.slice(0, 40)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="block space-y-1 text-xs">
+              <span className="font-semibold text-black/75">Add a note (optional)</span>
+              <input
+                type="text"
+                value={sendNote}
+                onChange={(e) => setSendNote(e.target.value)}
+                placeholder="Thought you'd find this useful!"
+                className="w-full rounded border border-black/25 px-3 py-2 text-xs"
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setSendPostModal(null)}
+                className="px-4 py-1.5 rounded-full text-xs font-semibold text-black/65 hover:bg-[#f4f2ee]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSendPostDM()}
+                disabled={sendingShare || !sendRecipientId}
+                className="btn-primary px-5 py-1.5 text-xs"
+              >
+                {sendingShare ? "Sending..." : "Send DM"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Feedback Toast */}
+      {toastMsg && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-full bg-[#191919] text-white text-xs font-medium px-4 py-2 shadow-lg">
+          {toastMsg}
+        </div>
+      )}
     </div>
   );
 }
