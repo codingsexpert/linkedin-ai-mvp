@@ -18,6 +18,10 @@ target_metadata = Base.metadata
 
 def _sync_database_url() -> str:
     url = get_settings().database_url
+    if url.startswith("postgres://"):
+        return url.replace("postgres://", "postgresql+psycopg2://", 1)
+    if url.startswith("postgresql://"):
+        return url.replace("postgresql://", "postgresql+psycopg2://", 1)
     return url.replace("+aiosqlite", "").replace("+asyncpg", "+psycopg2")
 
 

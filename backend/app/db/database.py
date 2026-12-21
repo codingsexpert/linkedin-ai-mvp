@@ -26,11 +26,35 @@ def _ensure_sqlite_parent_dir(database_url: str) -> None:
         db_path.parent.mkdir(parents=True, exist_ok=True)
 
 
+def _normalize_async_url(database_url: str) -> str:
+    """Accept raw Supabase/Postgres URIs (postgres:// or postgresql://) and map to asyncpg."""
+    if database_url.startswith("postgres://"):
+        return database_url.replace("postgres://", "postgresql+asyncpg://", 1)
+    if database_url.startswith("postgresql://"):
+        return database_url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    return database_url
+
+
 def create_engine(database_url: str | None = None) -> AsyncEngine:
-    url = database_url or get_settings().database_url
+    raw_url = database_url or get_settings().database_url
+    url = _normalize_async_url(raw_url)
     _ensure_sqlite_parent_dir(url)
-    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
-    return create_async_engine(url, echo=False, future=True, connect_args=connect_args)
+    if url.startswith("sqlite"):
+        connect_args: dict = {"check_same_thread": False}
+        return create_async_engine(url, echo=False, future=True, connect_args=connect_args)
+
+    # Supabase Transaction Pooler (PgBouncer port 6543) requires disabling statement cache
+    connect_args = {}
+    parsed = make_url(url)
+    if parsed.port == 6543 or (parsed.host and "pooler.supabase.com" in parsed.host):
+        connect_args["statement_cache_size"] = 0
+    return create_async_engine(
+        url,
+        echo=False,
+        future=True,
+        pool_pre_ping=True,
+        connect_args=connect_args,
+    )
 
 
 engine = create_engine()
