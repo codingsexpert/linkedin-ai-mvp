@@ -55,7 +55,7 @@ def create_access_token(
     user_id: str,
     role: str,
     name: str,
-    ttl_seconds: int = 86400,
+    ttl_seconds: int = 604800,
 ) -> str:
     settings = get_settings()
     header = _b64url_encode(json.dumps({"alg": "HS256", "typ": "JWT"}).encode("utf-8"))

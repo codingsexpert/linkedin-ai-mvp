@@ -32,7 +32,7 @@ export function setAuthToken(token: string) {
   currentAuthToken = token;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
   const authHeader: Record<string, string> = currentAuthToken
     ? { Authorization: `Bearer ${currentAuthToken}` }
     : {};
@@ -52,6 +52,28 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       if (err.detail) detail = err.detail;
     } catch {
       // ignore non-json errors
+    }
+    // Auto-clear expired/stale bearer token and retry once so UI never gets stuck
+    if (
+      res.status === 401 &&
+      !retried &&
+      currentAuthToken &&
+      /token|expired|signature/i.test(detail)
+    ) {
+      currentAuthToken = "";
+      if (typeof window !== "undefined") {
+        try {
+          const raw = window.localStorage.getItem("linkai_session_v1");
+          if (raw) {
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            delete parsed.token;
+            window.localStorage.setItem("linkai_session_v1", JSON.stringify(parsed));
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return request<T>(path, init, true);
     }
     throw new Error(detail);
   }
