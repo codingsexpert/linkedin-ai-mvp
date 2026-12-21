@@ -899,6 +899,7 @@ async def seed_database(session: AsyncSession) -> bool:
 
     for user_data in SEED_USERS:
         session.add(User(**user_data))
+    await session.flush()
 
     for idx, (user_1, user_2, context) in enumerate(SEED_CONNECTIONS, start=1):
         a, b = canonical_pair(user_1, user_2)
@@ -915,6 +916,7 @@ async def seed_database(session: AsyncSession) -> bool:
 
     for post_data in SEED_POSTS:
         session.add(Post(**post_data))
+    await session.flush()
 
     for comment_data in SEED_COMMENTS:
         session.add(Comment(**comment_data))
